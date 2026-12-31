@@ -1,0 +1,67 @@
+# Monzabj Face Editor
+
+Hace la cara de una persona para **PES 2021** y **Football Life** a partir de fotos o de un video, y la instala en el jugador que elijas. Para Linux.
+
+![La ventana principal](imagenes/ventana.png)
+
+*(La persona de las capturas no existe: está inventada para mostrar la app.)*
+
+## Instalar
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/monzabj/monzabj-face-editor/main/instalar.sh | bash
+```
+
+Sirve para cualquier Linux de 64 bits (Intel o AMD), no pide contraseña y siempre pone la última versión. Después aparece en el menú como **Monzabj Face Editor**. Queda todo en `~/.local/share/monzabj-face-editor`, unos 500 MB.
+
+**Hace falta** el juego con Sider y un pack de caras. Football Life ya trae las dos cosas. La primera vez la app busca el juego sola y se prepara en menos de un minuto.
+
+**Actualizar:** cuando hay una versión nueva aparece un botón abajo a la derecha. También se puede correr de nuevo el comando de arriba. Tus personas y respaldos no se tocan.
+
+**Desinstalar:**
+
+```bash
+bash ~/.local/share/monzabj-face-editor/programa/actual/instalar.sh --desinstalar
+```
+
+## Usar
+
+1. **Nueva persona** y agregá fotos o un video.
+2. Arriba, en **Reemplaza a**, buscá al jugador por nombre, equipo o ID.
+3. **Armar cara.** Tarda entre 1 y 3 minutos.
+4. Retocá lo que quieras con los controles de la derecha, comparando con la foto.
+5. **Instalar en el juego**, con el juego cerrado. Lo que había antes se guarda y se puede volver.
+
+### Qué fotos sirven
+
+- Entre 10 y 15: de frente, de costado y de perfil, serio, con los ojos abiertos y buena luz.
+- Que no sean todas selfies de muy cerca, porque deforman la cara.
+- **Lo mejor es un video dando la vuelta entera a la cabeza**, de 20 a 30 segundos y a un metro, empezando y terminando de frente. De ahí salen también las orejas, la nuca y el corte.
+
+### El pelo
+
+![Elegir el corte](imagenes/cortes.png)
+
+**Elegir el corte mirando** pone varios cortes del juego en la cara de la persona, al lado de su foto. Podés pedir más parecidos al que te gusta, o tomar lo de arriba de uno, los costados de otro y la nuca de otro.
+
+## Lo que hay que saber
+
+- La forma sale con un error típico de alrededor de 1 mm, medido con caras conocidas del juego.
+- El pelo siempre sale de cortes que ya existen en tu juego. Con rulos o pelo muy largo puede que el automático no acierte: ahí conviene elegirlo a mano.
+- Se probó con Football Life 2027. Con otras versiones debería andar, pero no está probado.
+- La primera vez que instalás una cara, la app agrega su carpeta en `sider.ini` y guarda una copia del original en `respaldos/sider`.
+- Todo se hace en tu computadora: las fotos no se suben a ningún lado. La app solo se conecta a GitHub para ver si hay una versión nueva.
+
+¿Algo no anda? Menú **Ayuda → Avisar de un problema**.
+
+## Para el que quiera meter mano
+
+Es Python con NumPy y Tk, más un archivo en C (`motor/rapido.c`) para lo pesado. `ventana.py` es la ventana, `motor/trabajo.py` arma la cara y `motor/servidor.py` contesta las vistas.
+
+```bash
+python pruebas/probar.py          # pruebas que no necesitan el juego
+herramientas/compilar.sh          # recompila la parte en C en un contenedor
+herramientas/empaquetar.sh        # arma el paquete en dist/
+```
+
+Licencia [MIT](LICENSE). Lo que es de otros autores está en [NOTICE.md](NOTICE.md). No tiene relación con Konami ni con el equipo de Football Life.

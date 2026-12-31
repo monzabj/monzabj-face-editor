@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+/terceros/
+/dist/
+/proyectos/
+/respaldos/
+/.entorno
