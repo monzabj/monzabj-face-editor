@@ -3,7 +3,7 @@ import os, struct, sys, tempfile
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); os.environ["MFE_DATOS"] = tempfile.mkdtemp(prefix="mfe-"); sys.path.insert(0, RAIZ)
 import numpy as np
 import actualizar
-from motor import ajustes, camara, dds, forma, imagen, juego, rapido
+from motor import ajustes, camara, compartir, dds, forma, imagen, juego, proyecto, rapido, textura
 
 r = np.random.default_rng(0); fallas = 0
 
@@ -28,6 +28,23 @@ ini = b'[sider]\r\ndebug = 0\r\n; cpk.root = ".\\livecpk\\Vieja"\r\n   cpk.root 
 with open(os.path.join(s, "sider.ini"), "wb") as f: f.write(ini)
 ver("falta el juego", juego.listo() == "juego"); ver("elegir juego", juego.elegir(j) == "preparar" and juego.sider() == s); ver("raices sin importar mayusculas", [os.path.basename(x) for _, x in juego.raices()] == ["Pack"]); ver("cara de un jugador", juego.carpeta_cara("77", destino=False) is not None and juego.carpeta_cara("78", destino=False) is None); ver("destino sin activar", juego.destino()[1] is False)
 juego.activar_destino(); b = open(os.path.join(s, "sider.ini"), "rb").read(); ver("activar en sider.ini", b == ini.replace(b'   cpk.root = ".\\livecpk\\pack"', b'cpk.root = ".\\livecpk\\Monzabj Faces"\r\n   cpk.root = ".\\livecpk\\pack"') and juego.destino()[1], ""); n = os.listdir(os.path.join(ajustes.RESPALDOS, "sider")); ver("respaldo de sider.ini", len(n) == 1 and open(os.path.join(ajustes.RESPALDOS, "sider", n[0]), "rb").read() == ini); juego.activar_destino(); ver("activar dos veces no duplica", open(os.path.join(s, "sider.ini"), "rb").read() == b)
+# caras compartidas
+import zipfile
+z = os.path.join(os.environ["MFE_DATOS"], "cara.zip")
+with zipfile.ZipFile(z, "w") as q: [q.writestr(n, b"x") for n in ("Mi cara/55/#Win/face.fpk", "Mi cara/55/#Win/face.fpkd", "Mi cara/55/sourceimages/#windx11/face_bsm_alp.ftex", "Mi cara/55/../../../../afuera.ftex", "../../afuera.txt", "Mi cara/leeme.txt")]
+d = compartir.mirar(z); ver("abrir una cara ajena", d["id"] == "55" and not d["mini"]); ver("de un .zip ajeno sale solo la cara", sorted(compartir._abrir(zipfile.ZipFile(z))[1].values()) == ["#Win/face.fpk", "#Win/face.fpkd", "sourceimages/#windx11/face_bsm_alp.ftex"])
+with zipfile.ZipFile(z, "w") as q: q.writestr("a.txt", b"x")
+try: compartir.mirar(z); ver("un .zip sin caras avisa", False)
+except ValueError: ver("un .zip sin caras avisa", True)
+# proyectos
+p = proyecto.Proyecto.crear("Prueba"); ver("persona nueva con su version", p.d["version"] in p.d["versiones"] and proyecto.Proyecto(p.carpeta).d["versiones"].keys() == p.d["versiones"].keys())
+# textura del pelo: lo mismo con otra luz queda cerca; rayas y manchas, lejos
+Y, X = np.mgrid[:120, :120]; m = np.ones((120, 120), bool); rayas = (.4 + .2 * np.sin(X * 1.1 + np.sin(Y / 30))).astype("f4"); man = imagen.borroso(r.random((120, 120)).astype("f4"), 2.5); man = .4 + (man - man.mean()) * 2; f = textura.rasgo
+ver("textura del pelo", textura.distancia(f(rayas, m), f(rayas * .6 + .02 * X.astype("f4") / 120, m)) < .5 * textura.distancia(f(rayas, m), f(man.astype("f4"), m)))
+# un comentario puesto en el medio de una linea se come lo que sigue
+import glob, re, tokenize
+mal = [f"{os.path.basename(f)}:{t.start[0]}" for f in glob.glob(os.path.join(RAIZ, "*.py")) + glob.glob(os.path.join(RAIZ, "motor", "*.py")) for t in tokenize.generate_tokens(open(f, encoding="utf8").readline) if t.type == tokenize.COMMENT and re.search(r"; *(return\b|[A-Za-z_][\w.]*(\[[^\]]*\])? *([-+*/]?=|\()[^=])", t.string)]
+ver("nada de codigo adentro de comentarios", not mal, " ".join(mal))
 # versiones
 ver("comparar versiones", actualizar._numeros("1.10.0") > actualizar._numeros("1.9.3") and not actualizar._numeros("1.0") > actualizar._numeros("1.0"))
 print("todo bien" if not fallas else f"{fallas} fallas"); sys.exit(bool(fallas))

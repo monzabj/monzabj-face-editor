@@ -16,7 +16,7 @@ class Base:
 
     @classmethod
     def de(cls, carpeta):
-        if carpeta not in cls._hechas: cls._hechas = {carpeta: cls(carpeta)}      # solo la ultima, ocupa bastante
+        if carpeta not in cls._hechas: cls._hechas = dict([*cls._hechas.items()][-2:]); cls._hechas[carpeta] = cls(carpeta)      # las ultimas tres, ocupan bastante
         return cls._hechas[carpeta]
 
     def __init__(s, carpeta):

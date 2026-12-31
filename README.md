@@ -26,7 +26,7 @@ bash ~/.local/share/monzabj-face-editor/programa/actual/instalar.sh --desinstala
 
 ## Usar
 
-1. **Nueva persona** y agregá fotos o un video.
+1. **Nueva persona** y agregá fotos o un video. También se pueden pegar con Ctrl+V.
 2. Arriba, en **Reemplaza a**, buscá al jugador por nombre, equipo o ID.
 3. **Armar cara.** Tarda entre 1 y 3 minutos.
 4. Retocá lo que quieras con los controles de la derecha, comparando con la foto.
@@ -44,10 +44,22 @@ bash ~/.local/share/monzabj-face-editor/programa/actual/instalar.sh --desinstala
 
 **Elegir el corte mirando** pone varios cortes del juego en la cara de la persona, al lado de su foto. Podés pedir más parecidos al que te gusta, o tomar lo de arriba de uno, los costados de otro y la nuca de otro.
 
+### Más de una versión
+
+**Duplicar...** hace una copia de la persona para probar otro corte u otros retoques. Con **Con otra versión** se ven las dos juntas y giran a la vez.
+
+![Dos versiones juntas](imagenes/versiones.png)
+
+### Pasarle una cara a otro
+
+**Archivo → Compartir esta cara** guarda un `.zip` con la cara armada y la miniface, sin tus fotos. El otro la pone con **Juego → Instalar una cara que me pasaron** y elige a qué jugador reemplaza. También acepta caras sueltas bajadas de internet, si el `.zip` trae una sola.
+
+Si actualizás el juego o el pack de caras, **Juego → Instalar de nuevo todas las personas** las vuelve a poner.
+
 ## Lo que hay que saber
 
 - La forma sale con un error típico de alrededor de 1 mm, medido con caras conocidas del juego.
-- El pelo siempre sale de cortes que ya existen en tu juego. Con rulos o pelo muy largo puede que el automático no acierte: ahí conviene elegirlo a mano.
+- El pelo siempre sale de cortes que ya existen en tu juego. Con pelo muy largo o un corte raro puede que el automático no acierte: ahí conviene elegirlo a mano.
 - Se probó con Football Life 2027. Con otras versiones debería andar, pero no está probado.
 - La primera vez que instalás una cara, la app agrega su carpeta en `sider.ini` y guarda una copia del original en `respaldos/sider`.
 - Todo se hace en tu computadora: las fotos no se suben a ningún lado. La app solo se conecta a GitHub para ver si hay una versión nueva.

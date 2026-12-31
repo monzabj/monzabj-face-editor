@@ -1,23 +1,26 @@
 """Motor interactivo: la ventana le pide vistas y le manda cambios. Una orden JSON por linea; responde una linea JSON
 y, si trae imagen, los bytes RGB atras."""
-import json, os, pickle, sys, time, traceback
+import copy, json, os, pickle, sys, time, traceback
 os.environ.setdefault("OMP_NUM_THREADS", str(max(2, (os.cpu_count() or 4) - 2)))
 import numpy as np
-from . import cabeza, camara, detector, forma, juego, mini, paquete, parecidos, pelo, pes, piel, sliders, trabajo, vuelta
+from . import cabeza, camara, compartir, detector, forma, juego, mini, paquete, parecidos, pelo, pes, piel, sliders, trabajo, vuelta
 from .imagen import guardar, leer
 from .dibujo import Escena
 from .proyecto import Proyecto
 
 
 class Motor:
-    def __init__(s): s.p = s.r = s.base = s.cab = None; s.fotos = {}; s.firma = s.firma_piel = None; s.tex = None
+    def __init__(s): s.p = s.r = s.base = s.cab = None; s.fotos = {}; s.firma = s.firma_piel = None; s.tex = None; s.otra = None
 
     # ---------- abrir ----------
     def abrir(s, carpeta):
-        s.p = Proyecto(carpeta); s.r = None; s.fotos = {}; s.firma = s.firma_piel = None; a = s.p.ruta("salida", "resultado.pkl")
+        s.otra = None; s.p = Proyecto(carpeta); s.r = None; s.fotos = {}; s.firma = s.firma_piel = None; a = s.p.ruta("salida", "resultado.pkl")
         if not os.path.exists(a): return dict(hay=False)
         s.r = pickle.load(open(a, "rb"))
         if s.r.get("version") != trabajo.VERSION: s.r = None; return dict(hay=False, viejo=True)
+        for f in s.r["fotos"]:      # la carpeta se pudo haber movido, o venir de otra computadora
+            if not os.path.isabs(f["ruta"]) or not os.path.exists(f["ruta"]):
+                q = "/" + f["ruta"].replace(os.sep, "/"); k = max(q.rfind("/fotos/"), q.rfind("/salida/cuadros/")); f["ruta"] = s.p.ruta(*q[k + 1:].split("/")) if k >= 0 else f["ruta"]
         s._base(); f = s.r["fotos"]
         c = s.r.get("cortes"); return dict(hay=True, cortes=c and {z: [i for i, _ in l] for z, l in c.items()}, flequillos=s.r.get("flequillos", {}), fotos=[dict(archivo=x["archivo"], giro=round(x["giro"])) for x in sorted(f, key=lambda x: abs(x["giro"]))], espejadas=[e[0] for e in s.r.get("espejadas", [])], pelo=None if s.r["pelo"] is None else [float(x) for x in s.r["pelo"]])
 
@@ -86,8 +89,16 @@ class Motor:
             return q.recorte(c2[0], c2[1], e, w, h), (im, M, ctr, c2, e)
         lejos = d.get("lejos", True); dist = 2.4 if lejos else .45; cy, cx = 1.678, 0.; g = float(d.get("giro", 0)); lado = abs(np.sin(np.radians(g))); f = min(h / .33, w / (.20 + .13 * lado)) * dist * z; cam = camara.vista(g, float(d.get("cabeceo", 0)), w, h, f, dist, (cx, cy, .045 + .008 * lado)); return cam.recorte(w / 2 - px, h / 2 - py, 1., w, h), None
 
+    def _version(s, v):
+        """Otra version de la misma persona (otra cabeza, pelo o retoques), lista para dibujar. Comparte lo que se saco de las fotos."""
+        k = json.dumps([v.get("base"), v.get("pelo")], sort_keys=True)
+        if s.otra is None or s.otra[0] != k or s.otra[1].r is not s.r: m = Motor(); m.p = copy.copy(s.p); m.p.d = dict(s.p.d, base=v.get("base") or s.p.d["base"], pelo=v.get("pelo") or s.p.d["pelo"]); m.r = s.r; m._base(); s.otra = (k, m)
+        return s.otra[1]
+
     def vista(s, d):
         if s.r is None: return dict(error="Todavía no hay cara armada.")
+        if d.get("contra"):      # dos versiones, una al lado de la otra
+            c = {k: x for k, x in d.items() if k not in ("contra", "foto")}; v = d["contra"]; r = [s._version(v).vista(dict(c, sliders=v.get("sliders") or {}, tirones=v.get("tirones") or [])), s.vista(c)]; a, b = (np.frombuffer(q[1], "u1").reshape(q[0]["h"], q[0]["w"], 3) for q in r); o = np.hstack([a, b]); return dict(w=o.shape[1], h=o.shape[0], ms=r[0][0]["ms"] + r[1][0]["ms"]), o.tobytes()
         w, h = int(d["w"]), int(d["h"]); t = time.time(); s._armar(d); cam, foto = s._camara(d, w, h); s.ultima = cam; esc = s._escena(d); luz = dict(luz=(-.8, .45, .45), amb=.25, dif=.9) if d.get("liso") else dict(luz=(-.25, .45, .85), amb=.42, dif=.40, esp=.05)
         im, I, _, _, m = esc.ver(cam, w, h, fondo=.32, extra=True, **luz); izq = None; im[m] = np.clip(im[m] * [.985, 1.0, 1.035], 0, 1)      # la luz del juego es apenas fria
         if foto:
@@ -156,6 +167,27 @@ class Motor:
             m = mini.a_dds(s._mini)
         donde = paquete.instalar(destino, d["id"], m); return dict(ok=True, donde=donde, mini=m is not None)
 
+    def compartir(s, d):
+        """Todo lo necesario para instalar esta cara en otra computadora, en un .zip."""
+        i = str(int(d.get("id") or 1)); c, _ = s.exportar(dict(d, id=i), s.p.ruta("salida", "compartir", i)); m = None
+        if d.get("con_mini"):
+            r = s.mini(dict(d, de=d.get("mini_de", "modelo"), archivo=d.get("mini_foto"))); m = None if isinstance(r, dict) else mini.a_dds(s._mini)
+        a, b = (np.frombuffer(q[1], "u1").reshape(320, 260, 3) for q in (s.vista(dict(w=260, h=320, giro=g, sliders=d.get("sliders"), tirones=d.get("tirones"), zoom=.9)) for g in (0, 50))); compartir.guardar(d["archivo"], c, i, d.get("nombre", ""), m, np.hstack([a, b])); return dict(ok=True)
+
+    def instalar_todas(s, d):
+        """Instala de nuevo varias personas, cada una en su ID, tal como quedaron. Sirve despues de actualizar el juego o el paquete de caras."""
+        if juego.abierto(): raise RuntimeError("El juego está abierto. Cerralo y volvé a instalar.")
+        bien, mal = [], []
+        for c in d["carpetas"]:
+            m = Motor()
+            try:
+                if not m.abrir(c)["hay"]: raise RuntimeError("hay que armar la cara de nuevo")
+                q = m.p.d; con = q["mini"] != "no"; de = "foto" if q["mini"] == "foto" and any(f["archivo"] == q.get("mini_foto") for f in m.r["fotos"]) else "modelo"; m.instalar(dict(id=q["id"], sliders=q["sliders"], tirones=q["tirones"], con_mini=con, mini_de=de, mini_foto=q.get("mini_foto"))); bien.append(q["nombre"])
+            except Exception as e: mal.append(f"{m.p.d['nombre'] if m.p else os.path.basename(c)}: {e}"); traceback.print_exc()
+        return dict(ok=True, bien=bien, mal=mal)
+
+    def instalar_archivo(s, d): donde, mi = compartir.instalar(d["archivo"], d["id"]); return dict(ok=True, donde=donde, mini=mi)
+
     def guardar_foto(s, d):
         r = s.vista(d)
         if isinstance(r, dict): return r
@@ -172,7 +204,7 @@ def main():
     m = Motor()
     for linea in sys.stdin:
         try:
-            d = json.loads(linea); o = d.pop("orden"); r = m.abrir(d["carpeta"]) if o == "abrir" else getattr(m, {"vista": "vista", "tirar": "tirar", "mini": "mini", "instalar": "instalar", "guardar_foto": "guardar_foto", "base": "cambiar_base", "ver_base": "ver_base", "parecidos": "parecidos", "opciones": "opciones", "probar_corte": "probar_corte", "similares": "similares"}[o])(d)
+            d = json.loads(linea); o = d.pop("orden"); r = m.abrir(d["carpeta"]) if o == "abrir" else getattr(m, {"vista": "vista", "tirar": "tirar", "mini": "mini", "instalar": "instalar", "guardar_foto": "guardar_foto", "base": "cambiar_base", "ver_base": "ver_base", "parecidos": "parecidos", "opciones": "opciones", "probar_corte": "probar_corte", "similares": "similares", "compartir": "compartir", "instalar_archivo": "instalar_archivo", "instalar_todas": "instalar_todas"}[o])(d)
         except Exception as e: traceback.print_exc(); r = dict(error=str(e) or repr(e))
         inf, datos = r if isinstance(r, tuple) else (r, b""); inf["bytes"] = len(datos); salida.write(json.dumps(inf, ensure_ascii=False).encode() + b"\n" + datos); salida.flush()
 

@@ -158,6 +158,35 @@ class ElegirBase(tk.Toplevel):
         s.destroy(); a.cambiar_cabeza(i)
 
 
+# ---------- una cara que nos pasaron ----------
+class InstalarArchivo(tk.Toplevel):
+    """Muestra la cara de un .zip y pregunta a que jugador reemplaza."""
+    def __init__(s, app, archivo):
+        super().__init__(app); s.app = app; s.archivo = archivo; s.title("Instalar una cara"); s.transient(app); s.resizable(False, False); s.ids = []; f = ttk.Frame(s, padding=12); f.pack(); s.wm_geometry(f"+{app.winfo_rootx() + 240}+{app.winfo_rooty() + 120}"); s.bind("<Escape>", lambda e: s.destroy())
+        from motor import compartir
+        try: d = compartir.mirar(archivo)
+        except Exception as e: ttk.Label(f, text=str(e) if isinstance(e, ValueError) else "No pude leer ese archivo.", wraplength=420).pack(); ttk.Button(f, text="Cerrar", command=s.destroy).pack(pady=(10, 0)); return
+        if d["muestra"]:
+            try: import io; from PIL import Image, ImageTk; s.im = ImageTk.PhotoImage(Image.open(io.BytesIO(d["muestra"])).convert("RGB").resize((520, 320)), master=s); tk.Label(f, image=s.im).pack()
+            except Exception: pass
+        s.mini = d["mini"]; ttk.Label(f, text=(f"{d['nombre']}. " if d["nombre"] else "") + "¿A qué jugador reemplaza? Escribí nombre, equipo o ID:").pack(anchor="w", pady=(8, 2)); s.q = tk.StringVar(value=d["id"] if d["id"] not in ("", "1") else ""); e = ttk.Entry(f, textvariable=s.q, width=50); e.pack(fill="x"); s.l = tk.Listbox(f, height=6, exportselection=False); s.l.pack(fill="x", pady=4); b = ttk.Frame(f); b.pack(fill="x", pady=(6, 0)); ttk.Button(b, text="Cancelar", command=s.destroy).pack(side="right"); s.ok = ttk.Button(b, text="Instalar en el juego", command=s.instalar); s.ok.pack(side="right", padx=4); s.t = ttk.Label(b, text=""); s.t.pack(side="left"); s.q.trace_add("write", lambda *_: s.buscar()); e.bind("<Return>", lambda e: s.instalar()); s.buscar(); e.focus_set()
+
+    def buscar(s):
+        q = s.q.get().strip(); L = s.app.lista; s.l.delete(0, "end"); s.ids = [(i, n, e) for i, n, e in (L.buscar(q, 60) if L and q else [])]
+        for i, n, e in s.ids: s.l.insert("end", f" {i:>7}   {n}" + (f"   —   {e}" if e else ""))
+        if s.ids: s.l.selection_set(0)
+        elif q.isdigit(): s.ids = [(q, "", "")]; s.l.insert("end", f" {q:>7}   (ese ID)"); s.l.selection_set(0)
+
+    def instalar(s):
+        c = s.l.curselection()
+        if not c or not s.ids: return s.t.config(text="Elegí un jugador de la lista.")
+        i = s.ids[c[0]][0]; s.ok.config(state="disabled"); s.t.config(text="Instalando..."); s.app.motor.pedir("instalar_archivo", lambda r, _: s.listo(r, i), archivo=s.archivo, id=i)
+
+    def listo(s, r, i):
+        if r.get("error"): return s.winfo_exists() and (s.ok.config(state="normal"), s.t.config(text=r["error"][:70]))
+        s.app.estado(f"Instalada en el ID {i}" + (" con miniface." if r["mini"] else ".") + " Ya podés abrir el juego."); s.winfo_exists() and s.destroy()
+
+
 # ---------- primera vez ----------
 class Asistente(tk.Toplevel):
     """Encontrar el juego y sacarle lo que hace falta. Al terminar llama a luego()."""

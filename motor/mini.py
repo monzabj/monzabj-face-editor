@@ -13,7 +13,8 @@ def _encuadre(P, n):
 
 def de_foto(im, P):
     """Recorta a la persona de su foto. Devuelve (160,160,4)."""
-    n = 640; z = detector.zonas(im, P); x, y = _encuadre(P, n); c = rapido.muestras(im, x, y); cu = rapido.muestras(z[..., 2], x, y); g = (np.arange(n) + .5) / n - .5; cuello = (abs(g)[None] < .19) & (g[:, None] > .15); a = rapido.muestras(z[..., 1] + z[..., 3], x, y) + cu * cuello      # pelo, cara y cuello; ni remera ni manos; fuera = (x < 0) | (y < 0) | (x > im.shape[1] - 1) | (y > im.shape[0] - 1); a[fuera] = 0
+    n = 640; z = detector.zonas(im, P); x, y = _encuadre(P, n); c = rapido.muestras(im, x, y); cu = rapido.muestras(z[..., 2], x, y); g = (np.arange(n) + .5) / n - .5; cuello = (abs(g)[None] < .19) & (g[:, None] > .15); a = rapido.muestras(z[..., 1] + z[..., 3], x, y) + cu * cuello      # pelo, cara y cuello; ni remera ni manos
+    fuera = (x < 0) | (y < 0) | (x > im.shape[1] - 1) | (y > im.shape[0] - 1); a[fuera] = 0
     a = np.clip((borroso(a.astype("f4"), 2.5) - .42) / .30, 0, 1); med = np.median(c[(a > .9)], 0) if (a > .9).any() else np.full(3, .5); lum = np.clip(.52 / max(med.mean(), .05), .8, 1.7); c = np.clip(c * lum, 0, 1); return _final(c, a)
 
 

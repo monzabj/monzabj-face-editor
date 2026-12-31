@@ -2,7 +2,7 @@
 y despues se dibuja cada candidato sobre la cabeza, desde las mismas camaras que las fotos, y se compara imagen contra imagen."""
 import os
 import numpy as np
-from . import ajustes, juego, pelo, rapido
+from . import ajustes, juego, pelo, rapido, textura
 from .camara import Camara
 from .imagen import borroso, brillo, leer
 from .pelo import CENTRO, EL0, NAZ, NEL, ZONAS, pesos_zona
@@ -40,18 +40,18 @@ def catalogo():
 
 
 def colar(vs):
-    """Diferencia de cada corte del catalogo con las fotos, por zona: (n, 3), y si se vio cada zona. vs: lo que da vistas()."""
+    """Diferencia de cada corte del catalogo con las fotos, por zona: (n, 3), si se vio cada zona, y la parte de la textura sola. vs: lo que da vistas()."""
     t = catalogo(); n = len(t["ids"]); e, a, x, nx = np.zeros((n, 3)), np.zeros(3), np.zeros((n, 3)), np.zeros(3)
     P, U, F, q, cU, cF = _cabeza_comun(); E = Escenario(vs, P, U, F, q, cU, cF, True); G = Escenario(vs, P, U, F, q, cU, cF); med = lambda m: m.reshape(34, 5, 34, 5, *m.shape[2:]).mean((1, 3))
     for v, g in zip(E.v, G.v):
         k = MIRAR.index(v["giro"]); H = t["ve"][:, k].astype("f4") / 255; C = t["tapa"][:, k].astype("f4") / 255; w, h, l = med(v["w"]), med(v["h"]), med(v["lleno"]); d = abs(H - h) * (1 - .5 * v["fe"]) + .5 * v["fe"] * abs(C - l); ok = v["ve"] > 50; e += np.einsum("nij,ijk->nk", d, w) * 25 * ok; a += v["area"] * ok
         for z in range(3):
             if g["rasgo"][z] is None or v["visto"][z] < 50: continue
-            f = t["rasgo"][:, k, z]; y = np.minimum((((f - g["rasgo"][z]) / [.25, .25, .30]) ** 2).mean(1), 4.); x[:, z] += np.where(np.isfinite(y), y, 2.) * v["visto"][z]; nx[z] += v["visto"][z]
-    return e / np.maximum(a, 1) + TEXTURA * np.where(nx > 0, x / np.maximum(nx, 1e-6), 2.), a > 0
+            y = textura.distancia(t["rasgo"][:, k, z].astype("f4"), g["rasgo"][z], g["escala"][z]); x[:, z] += np.where(np.isfinite(y), y, SIN_VER) * v["visto"][z]; nx[z] += v["visto"][z]
+    x = np.where(nx > 0, x / np.maximum(nx, 1e-6), SIN_VER); return e / np.maximum(a, 1) + TEXTURA * x, a > 0, x
 
 
-TEXTURA = .12
+TEXTURA, SIN_VER = .12, 3.
 
 
 def _cabeza_comun():
@@ -70,11 +70,11 @@ def catalogar(id_):
         vs = []
         for g in MIRAR: c = vista(g, 3, 900, 1600, 1600, .95, (0, 1.70, .03)); xy = c.proyectar(CENTRO[None])[0][0]; vs.append(dict(giro=g, cam=c.a_dic(), r=(float(xy[0]), float(xy[1]), PXMM / (c.f / -c.T[2] / 1000), LADO, LADO), pelo=np.zeros((LADO, LADO), "u1"), ok=np.ones((LADO, LADO), bool), im=np.zeros((LADO, LADO, 3), "u1"), nitida=False))
         _esc_cat.extend([Escenario(vs, *_cabeza_comun(), True), Escenario(vs, *_cabeza_comun())])
-    E, G = _esc_cat; med = lambda m: (np.clip(m, 0, 1).reshape(34, 5, 34, 5).mean((1, 3)) * 255 + .5).astype("u1"); a = E.armar(id_); ve, tapa = zip(*[(med(H), med(im[..., 0])) for im, H in (E._pelo(v, *a) for v in E.v)]); R = np.full((len(MIRAR), 3, 3), np.nan, "f4"); a = G.armar(id_)
+    E, G = _esc_cat; med = lambda m: (np.clip(m, 0, 1).reshape(34, 5, 34, 5).mean((1, 3)) * 255 + .5).astype("u1"); a = E.armar(id_); ve, tapa = zip(*[(med(H), med(im[..., 0])) for im, H in (E._pelo(v, *a) for v in E.v)]); R = np.full((len(MIRAR), 3, textura.TAM), np.nan, "f4"); a = G.armar(id_)
     for k, v in enumerate(G.v):
         if MIRAR[k] in (0, 90, -90, 180):
             im, _ = G._pelo(v, *a)
-            for z in range(3): f = caracter(im[..., 1], (im[..., 0] > .7) & (v["w"][..., z] > .6)); R[k, z] = np.nan if f is None else f
+            for z in range(3): f = textura.rasgo(im[..., 1], (im[..., 0] > .7) & (v["w"][..., z] > .6)); R[k, z] = np.nan if f is None else f
     for k, o in enumerate((None, 0, 0, None, None, 7, 7, None)):      # en las vistas de 3/4 se usa la mas cercana
         if o is not None: R[k] = np.where(np.isfinite(R[k]), R[k], R[o])
     return np.stack(ve), np.stack(tapa), R
@@ -98,17 +98,6 @@ def vistas(cuadros, original=1600):
     return o
 
 
-def caracter(L, m):
-    """Caracter de la textura del pelo: como baja el contraste con la escala, y cuanto manda una direccion (lacio) o ninguna (enrulado)."""
-    if m.sum() < 150: return None
-    y, x = np.where(m.any(1))[0], np.where(m.any(0))[0]; q = slice(max(y[0] - 14, 0), y[-1] + 15), slice(max(x[0] - 14, 0), x[-1] + 15); L, m = np.ascontiguousarray(L[q]), m[q]      # solo el pedazo que importa
-    f = m.astype("f4"); med = borroso(L * f, 5 * PXMM) / np.maximum(borroso(f, 5 * PXMM), .05); r = np.where(m, L / np.maximum(med, .015) - 1, 0).astype("f4"); d = borroso(f, 2 * PXMM) > .9
-    if d.sum() < 80: return None
-    o = []; ant = r
-    for e in (1., 2., 4.): b = borroso(r, e * PXMM); o.append(np.log(np.sqrt(((ant - b)[d] ** 2).mean()) + .01)); ant = b
-    g = borroso(r, .8 * PXMM); gy, gx = np.gradient(g); a, b, c = (borroso(x.astype("f4"), 3 * PXMM) for x in (gx * gx, gy * gy, gx * gy)); coh = np.sqrt((a - b) ** 2 + 4 * c * c) / np.maximum(a + b, 1e-9); return np.array([o[1] - o[0], o[2] - o[1], 3 * float(np.average(coh[d], weights=(a + b)[d] + 1e-9))])
-
-
 def _lleno(L, h, piel):
     """Que tan tupido es el pelo en cada pixel (0 piel, 1 lleno), segun lo oscuro que es al lado de la piel; y cuanto se le puede creer.
     En los rubios casi no hay diferencia con la piel y no sirve."""
@@ -124,8 +113,10 @@ class Escenario:
         s.cuero = cuero; s.v = []; Q = np.vstack([P, cuero]); T = np.vstack([F, np.asarray(cF) + len(P)]); V = np.vstack([U, cU]); L = s.L = LADO // 2 if chico else LADO; med = (lambda a: a.reshape(L, 2, L, 2, *a.shape[2:]).mean((1, 3))) if chico else (lambda a: a)
         for v in vs:
             r = v["r"]; r = (r[0], r[1], r[2] * L / LADO, L, L); c = Camara.de_dic(v["cam"]); w = pesos_zona(_direcciones(c, r, L).reshape(-1, 3)).reshape(L, L, 3); X = _direcciones(c, r, L)[..., 1]; c = c.recorte(*r); xy, z = c.proyectar(Q); I, B, Z = rapido.triangulos(xy, z, T, L, L); m = I >= 0; uv = (V[T[I[m]]] * B[m][..., None]).sum(1)
-            lum = brillo(v["im"].astype("f4") / 255); h = med(v["pelo"].astype("f4") / 255); lleno, fe = _lleno(med(lum), h, m & (I < len(F))); w = w * (med(v["ok"].astype("f4")) * (X > 1.63))[..., None]; s.v.append(dict(giro=v["giro"], lleno=lleno, fe=fe, cam=c, Z=Z, m=m, uv=uv, w=w, h=h, ve=(w * m[..., None]).sum((0, 1)) / (L * L / 1e5), area=np.maximum(np.maximum((w * h[..., None]).sum((0, 1)), .3 * (w * m[..., None]).sum((0, 1))), 1.), visto=(w * (h > .5)[..., None]).sum((0, 1)) / (L * L / 1e5), rasgo=[None if chico or not v["nitida"] else caracter(lum, (h > .7) & (w[..., k] > .6)) for k in range(3)]))
+            lum = brillo(v["im"].astype("f4") / 255); h = med(v["pelo"].astype("f4") / 255); lleno, fe = _lleno(med(lum), h, m & (I < len(F))); w = w * (med(v["ok"].astype("f4")) * (X > 1.63))[..., None]; s.v.append(dict(giro=v["giro"], lleno=lleno, fe=fe, cam=c, Z=Z, m=m, uv=uv, w=w, h=h, ve=(w * m[..., None]).sum((0, 1)) / (L * L / 1e5), area=np.maximum(np.maximum((w * h[..., None]).sum((0, 1)), .3 * (w * m[..., None]).sum((0, 1))), 1.), visto=(w * (h > .5)[..., None]).sum((0, 1)) / (L * L / 1e5), rasgo=[None if chico or not v["nitida"] else textura.rasgo(lum, (h > .7) & (w[..., k] > .6)) for k in range(3)]))
         s.chico = chico
+        for v in s.v:      # el pelo de una foto real queda mas lejos de todos los cortes que uno dibujado: la distancia se mide contra la de los mas cercanos
+            v["escala"] = [1. if q is None else max(1., float(np.nanpercentile(((catalogo()["rasgo"][:, MIRAR.index(v["giro"]), k].astype("f4") - q) ** 2).mean(-1) / 2, 2))) for k, q in enumerate(v["rasgo"])]
 
     def armar(s, id_):
         """Un corte puesto en esta cabeza: puntos, coordenadas, triangulos, su textura y la del cuero."""
@@ -145,9 +136,8 @@ class Escenario:
             im, H = s._pelo(v, P, U, F, t, cu, T); d = abs(H - v["h"]) * (1 - .5 * v["fe"]) + .5 * v["fe"] * abs(np.clip(im[..., 0], 0, 1) - v["lleno"]); k = v["ve"] > 50; e += (d[..., None] * v["w"]).sum((0, 1)) * k; n += v["area"] * k
             for k in range(3):
                 if v["rasgo"][k] is None: continue
-                r = caracter(im[..., 1], (im[..., 0] > .7) & (v["w"][..., k] > .6))
-                if r is not None: x[k] += min(np.mean(((r - v["rasgo"][k]) / [.25, .25, .30]) ** 2), 4.) * v["visto"][k]; nx[k] += v["visto"][k]
-        return e / np.maximum(n, 1), np.where(nx > 0, x / np.maximum(nx, 1e-6), 2.), mejor or 0.
+                r = textura.rasgo(im[..., 1], (im[..., 0] > .7) & (v["w"][..., k] > .6)); x[k] += (SIN_VER if r is None else float(textura.distancia(r, v["rasgo"][k], v["escala"][k]))) * v["visto"][k]; nx[k] += v["visto"][k]
+        return e / np.maximum(n, 1), np.where(nx > 0, x / np.maximum(nx, 1e-6), SIN_VER), mejor or 0.
 
     def _pelo(s, v, P, U, F, t, cu, T):
         """Dibuja un corte en una vista: (imagen: cuanto tapa y brillo, cuanto pelo se ve)."""
@@ -171,9 +161,9 @@ def _probar(x):
     return o
 
 
-def buscar(O, vs, cabeza, cuantos=100, dar=12, mapa=map, tandas=1, textura=TEXTURA, juntos=.25, aviso=lambda x: None):
+def buscar(O, vs, cabeza, cuantos=100, dar=12, mapa=map, tandas=1, peso_textura=TEXTURA, juntos=.25, aviso=lambda x: None):
     """Mejores cortes por zona: {zona: [(id, nota)]} y cuanto se vio de cada una. cabeza: (P, U, F, cuero, cU, cF)."""
-    em, visto = colar_mapas(O); e = colar(vs)[0] if vs else em; ids = (catalogo() if vs else tabla())["ids"].astype(str); hay = juego.ids_con_cara(); e = np.where(np.array([i in hay for i in ids])[:, None], e, 1e6); f = np.clip(visto / .35, 0, 1); p = np.maximum(f, .02); todo = (e * p).sum(1); pasan = set(np.argsort(todo)[:cuantos].tolist())
+    em, visto = colar_mapas(O); e, _, tx = colar(vs) if vs else (em, 0, 0); ids = (catalogo() if vs else tabla())["ids"].astype(str); hay = juego.ids_con_cara(); e = np.where(np.array([i in hay for i in ids])[:, None], e, 1e6); f = np.clip(visto / .35, 0, 1); p = np.maximum(f, .02); todo = (e * p).sum(1); pasan = set(np.argsort(todo)[:cuantos].tolist())
     for k in range(3):
         if f[k] > .3: pasan |= set(np.argsort(e[:, k])[:cuantos].tolist())
     v_ = dict(zip(ZONAS, visto.round(2).tolist())); pasan = [str(ids[i]) for i in sorted(pasan)]
@@ -185,7 +175,10 @@ def buscar(O, vs, cabeza, cuantos=100, dar=12, mapa=map, tandas=1, textura=TEXTU
     def ordenar(N):
         """N: {id: nota por zona}. Mezcla la nota de la zona con la del corte entero."""
         I = list(N); M = np.array([N[i] for i in I]); g = (M * p).sum(1) / p.sum(); return {z: sorted(((i, float(x)) for i, x in zip(I, f[k] * ((1 - juntos) * M[:, k] + juntos * g) + (1 - f[k]) * g)), key=lambda q: q[1]) for k, z in enumerate(ZONAS)}
-    A = tanda(pasan, True); aviso(.6); a = ordenar({i: x[0] for i, x in A.items()}); final = sorted({i for l in a.values() for i, _ in l[:2 * dar]} | {i for i, _ in _enteros({i: x[0] for i, x in A.items()}, p)[:30]}); B = tanda(final, False, {i: A[i][2] for i in final}); return {z: [(i, round(x, 4)) for i, x in l[:dar]] for z, l in ordenar({i: x[0] + textura * x[1] for i, x in B.items()}).items()}, v_, {i: A[i][2] for i in final}, _enteros({i: x[0] + textura * x[1] for i, x in B.items()}, p)
+    donde = {str(i): k for k, i in enumerate(ids)}; A = tanda(pasan, True); aviso(.6); final = set()
+    for w in (peso_textura, 0):      # en chico no se ve la textura: se usa la del catalogo. Pasan los mejores mirandola y los mejores solo por la forma
+        M = {i: x[0] + w * tx[donde[i]] for i, x in A.items()}; final |= {i for l in ordenar(M).values() for i, _ in l[:2 * dar if w else dar]} | {i for i, _ in _enteros(M, p)[:30 if w else 10]}
+    final = sorted(final); B = tanda(final, False, {i: A[i][2] for i in final}); return {z: [(i, round(x, 4)) for i, x in l[:dar]] for z, l in ordenar({i: x[0] + peso_textura * x[1] for i, x in B.items()}).items()}, v_, {i: A[i][2] for i in final}, _enteros({i: x[0] + peso_textura * x[1] for i, x in B.items()}, p)
 
 
 def _enteros(N, p):
@@ -197,7 +190,7 @@ def _firma():
     """Un vector por corte para comparar cortes entre si: como se ve de cada lado y la textura."""
     t = catalogo()
     if "firma" not in t:
-        n = len(t["ids"]); f = lambda a: a[:, :, :34, :34].reshape(n, 8, 17, 2, 17, 2).mean((3, 5)).reshape(n, -1).astype("f4") / 255; r = np.nan_to_num(t["rasgo"].astype("f4"), nan=0.).reshape(n, -1); t["firma"] = np.concatenate([f(t["ve"]), f(t["tapa"]) * .7, (r - r.mean(0)) / (r.std(0) + 1e-3) * .45], 1); t["donde"] = {str(i): k for k, i in enumerate(t["ids"])}
+        n = len(t["ids"]); f = lambda a: a[:, :, :34, :34].reshape(n, 8, 17, 2, 17, 2).mean((3, 5)).reshape(n, -1).astype("f4") / 255; r = np.nan_to_num(t["rasgo"].astype("f4"), nan=0.).reshape(n, -1); t["firma"] = np.concatenate([f(t["ve"]), f(t["tapa"]) * .7, np.clip((r - np.median(r, 0)) / (1.48 * np.median(abs(r - np.median(r, 0)), 0) + 1e-2), -2.5, 2.5) * .28], 1); t["donde"] = {str(i): k for k, i in enumerate(t["ids"])}
     return t["firma"], t["donde"], t["ids"].astype(str)
 
 

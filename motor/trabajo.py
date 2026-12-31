@@ -128,7 +128,7 @@ def armar(carpeta):
         h, m = map(int, (p.d.get("hasta") or "08:00").split(":")); a = time.localtime(); LIMITE = time.mktime((a.tm_year, a.tm_mon, a.tm_mday, h, m, 0, 0, 0, -1)); LIMITE += 86400 if LIMITE < time.time() + 60 else 0
     base = cabeza.Base.de(carpeta_base(p.d["base"]))
     with mp.get_context("fork").Pool(NUCLEOS) as pool:
-        todas = cargar(p, esf, pool); revisar(todas); fotos = elegir(todas, tope); json.dump({f["archivo"]: dict(giro=round(f["giro"]), nitidez=round(f["nitidez"], 1), sirve=bool(sirve(f)), usada=any(f is x for x in fotos)) if "P" in f else dict(error=f["error"]) for f in todas}, open(p.ruta("salida", "fotos.json"), "w"), ensure_ascii=False)
+        todas = cargar(p, esf, pool); revisar(todas); fotos = elegir(todas, tope); json.dump({f["archivo"]: dict(giro=round(f["giro"]), nitidez=round(f["nitidez"], 1), sirve=bool(sirve(f)), usada=any(f is x for x in fotos), chica=f["tam"] <= 130) if "P" in f else dict(error=f["error"]) for f in todas}, open(p.ruta("salida", "fotos.json"), "w"), ensure_ascii=False)
         falta = que_falta(todas, fotos)
         if falta: raise RuntimeError(falta)
         limpias = lambda l: [{k: f[k] for k in ("P", "cam", "grupo", "video", "archivo", "giro", "wh", "espejada")} for f in l]; decir(f"Ajustando la forma con {len(fotos)} fotos", .27)

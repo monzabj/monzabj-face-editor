@@ -4,7 +4,7 @@ from . import ajustes
 
 FOTOS = (".jpg", ".jpeg", ".png", ".webp", ".heic", ".bmp", ".tif", ".tiff", ".avif")
 VIDEOS = (".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v", ".3gp")
-NUEVO = dict(nombre="", id="", base="", sin_barba=True, barba="auto", esfuerzo="normal", hasta="08:00", fotos=[], sliders={}, tirones=[], mini="foto", mini_foto="", pelo=dict(modo="base", arriba="", costados="", nuca="", flequillo=0, volumen=0))
+NUEVO = dict(nombre="", id="", base="", sin_barba=True, barba="auto", esfuerzo="normal", hasta="08:00", fotos=[], sliders={}, tirones=[], mini="foto", mini_foto="", pelo=dict(modo="base", arriba="", costados="", nuca="", flequillo=0, volumen=0), version="Principal", versiones={})
 
 
 class Proyecto:
@@ -12,6 +12,7 @@ class Proyecto:
         s.carpeta = carpeta; s.archivo = os.path.join(carpeta, "proyecto.json"); s.d = json.loads(json.dumps(NUEVO)); s.d["base"] = ajustes.leer()["base"]
         try: s.d.update(json.load(open(s.archivo)))
         except (OSError, ValueError): pass
+        if s.d["version"] not in s.d["versiones"]: s.d["versiones"][s.d["version"]] = {k: s.d[k] for k in ("base", "pelo", "sliders", "tirones")}
         for c in ("fotos", "salida"): os.makedirs(os.path.join(carpeta, c), exist_ok=True)
 
     @staticmethod
