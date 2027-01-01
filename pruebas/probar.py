@@ -3,7 +3,7 @@ import os, struct, sys, tempfile
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); os.environ["MFE_DATOS"] = tempfile.mkdtemp(prefix="mfe-"); sys.path.insert(0, RAIZ)
 import numpy as np
 import actualizar
-from motor import ajustes, camara, compartir, dds, detalle, forma, imagen, juego, luz, pes, piel, proyecto, rapido, registro, textura
+from motor import ajustes, camara, compartir, dds, detalle, forma, imagen, juego, luz, mini, paquete, pes, piel, proyecto, rapido, registro, textura
 
 r = np.random.default_rng(0); fallas = 0
 
@@ -28,6 +28,13 @@ ini = b'[sider]\r\ndebug = 0\r\n; cpk.root = ".\\livecpk\\Vieja"\r\n   cpk.root 
 with open(os.path.join(s, "sider.ini"), "wb") as f: f.write(ini)
 ver("falta el juego", juego.listo() == "juego"); ver("elegir juego", juego.elegir(j) == "preparar" and juego.sider() == s); ver("raices sin importar mayusculas", [os.path.basename(x) for _, x in juego.raices()] == ["Pack"]); ver("cara de un jugador", juego.carpeta_cara("77", destino=False) is not None and juego.carpeta_cara("78", destino=False) is None); ver("destino sin activar", juego.destino()[1] is False)
 juego.activar_destino(); b = open(os.path.join(s, "sider.ini"), "rb").read(); ver("activar en sider.ini", b == ini.replace(b'   cpk.root = ".\\livecpk\\pack"', b'cpk.root = ".\\livecpk\\Monzabj Faces"\r\n   cpk.root = ".\\livecpk\\pack"') and juego.destino()[1], ""); n = os.listdir(os.path.join(ajustes.RESPALDOS, "sider")); ver("respaldo de sider.ini", len(n) == 1 and open(os.path.join(ajustes.RESPALDOS, "sider", n[0]), "rb").read() == ini); juego.activar_destino(); ver("activar dos veces no duplica", open(os.path.join(s, "sider.ini"), "rb").read() == b)
+# instalar y volver atras: cara y miniface por separado
+c1, c2 = (os.path.join(os.environ["MFE_DATOS"], n) for n in ("c1", "c2")); [(os.makedirs(c), open(os.path.join(c, "x"), "w").write(c)) for c in (c1, c2)]; hoy = lambda: (open(f).read() if os.path.exists(f := os.path.join(juego.carpeta_cara("77"), "x")) else None, open(f, "rb").read() if os.path.exists(f := os.path.join(juego.carpeta_mini(), "77.dds")) else None)
+pasos = [hoy()]; ver("sin miniface en ningun lado", juego.mini_actual("77") == (None, ""))
+for c, m in ((None, b"m1"), (c1, None), (None, b"m2"), (c2, b"m3")): paquete.instalar(c, "77", m); pasos.append(hoy())
+ver("instalar solo la miniface no toca la cara, y al reves", pasos == [(None, None), (None, b"m1"), (c1, b"m1"), (c1, b"m2"), (c2, b"m3")], pasos); ver("la miniface que se ve hoy", juego.mini_actual("77") == (b"m3", "instalada")); vuelta = []
+for x in paquete.respaldos("77"): paquete.restaurar("77", x); vuelta.append(hoy())
+ver("volver atras de a un paso", vuelta == pasos[-2::-1], vuelta)
 # caras compartidas
 import zipfile
 z = os.path.join(os.environ["MFE_DATOS"], "cara.zip")
@@ -38,6 +45,11 @@ try: compartir.mirar(z); ver("un .zip sin caras avisa", False)
 except ValueError: ver("un .zip sin caras avisa", True)
 # proyectos
 p = proyecto.Proyecto.crear("Prueba"); ver("persona nueva con su version", p.d["version"] in p.d["versiones"] and proyecto.Proyecto(p.carpeta).d["versiones"].keys() == p.d["versiones"].keys())
+# miniface: una imagen ya recortada se respeta, sin halo en el borde; y cada origen se acuerda de su ajuste
+from PIL import Image
+Y, X = np.mgrid[:600, :600]; q = np.zeros((600, 600, 4), "u1"); q[((X - 300) / 150) ** 2 + ((Y - 340) / 300) ** 2 < 1] = [200, 120, 80, 255]; t = os.path.join(os.environ["MFE_DATOS"], "recortada.png"); Image.fromarray(q).save(t); k = mini.abrir(t); a = k.ver(); d = dds.abrir(mini.a_dds(a)); b = (d[..., 3] > .05) & (d[..., 3] < .95)
+ver("miniface de una imagen recortada", a.shape == (160, 160, 4) and d[0, 0, 3] == 0 and d[100, 80, 3] == 1 and abs(d[b][:, :3] - np.array([200, 120, 80]) / 255).max() < .06, f"borde {abs(d[b][:, :3] - np.array([200, 120, 80]) / 255).max():.3f}"); ver("agrandar y correr la miniface", k.ver(dict(zoom=1.5))[..., 3].mean() > 1.3 * a[..., 3].mean() and k.ver(dict(x=.2))[:, 130, 3].mean() > a[:, 130, 3].mean() + .3)
+p.d.update(mini="foto", mini_foto="a.jpg"); p.ajustar_mini(zoom=1.2, x=.1); p.imagen_mini(t); p.ajustar_mini(luz=30); i = p.miniface(); p.d["mini"] = "foto"; ver("cada miniface con su ajuste", i["mini_ajuste"] == dict(luz=30) and i["mini_foto"] == "miniface.png" and p.miniface()["mini_ajuste"] == dict(zoom=1.2, x=.1)); p.d["mini"] = "no"; p.guardar(); i = proyecto.Proyecto(p.carpeta).d; ver("los proyectos viejos sin miniface siguen sin tocarla", i["instalar"] == "cara" and i["mini"] == "foto")
 # textura del pelo: lo mismo con otra luz queda cerca; rayas y manchas, lejos
 Y, X = np.mgrid[:120, :120]; m = np.ones((120, 120), bool); rayas = (.4 + .2 * np.sin(X * 1.1 + np.sin(Y / 30))).astype("f4"); man = imagen.borroso(r.random((120, 120)).astype("f4"), 2.5); man = .4 + (man - man.mean()) * 2; f = textura.rasgo
 ver("textura del pelo", textura.distancia(f(rayas, m), f(rayas * .6 + .02 * X.astype("f4") / 120, m)) < .5 * textura.distancia(f(rayas, m), f(man.astype("f4"), m)))

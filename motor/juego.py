@@ -121,6 +121,51 @@ def carpeta_cara(id_, destino=True):
 def carpeta_mini(): return os.path.join(destino()[0], *ajustes.MINI.split("/"))
 
 
+def mini_actual(id_):
+    """La miniface que muestra hoy el juego para ese jugador: la del primer mod que la tenga o, si no, la que trae el juego. Devuelve (bytes del .dds o None, de donde sale)."""
+    n = f"{int(id_)}.dds"
+    for _, c in raices():
+        d = _sin_mayusculas(c, ajustes.MINI); f = d and _sin_mayusculas(d, n)
+        if f:
+            with open(f, "rb") as x: return x.read(), "instalada" if os.path.normpath(c) == os.path.normpath(destino()[0]) else os.path.basename(os.path.normpath(c))
+    from . import modelo
+    from pes_file_tools.cpk import CpkReader
+    for c, hay in _indice_minis():
+        if n not in hay: continue
+        r = CpkReader()
+        try: r.open(c); return modelo.sin_comprimir(r.readFile(next(e for e in r.files if e.name.lower().replace("\\", "/").endswith("render/symbol/player/" + n)))), "la que trae el juego"
+        finally: _cerrar(r)
+    return None, ""
+
+
+def _indice_minis():
+    """[(cpk del juego, {sus minifaces})], el que manda primero. Revisar todos lleva unos segundos: queda anotado y solo se vuelven a mirar los que cambian."""
+    from pes_file_tools.cpk import CpkReader
+    j = ajustes.leer()["juego"]; todos = [f for d in ("download", "Data") if (q := _sin_mayusculas(j, d)) for f in sorted(glob.glob(os.path.join(glob.escape(q), "*.cpk")), reverse=True)]; anotado = os.path.join(ajustes.DEL_JUEGO, "minis.json")
+    try:
+        with open(anotado, encoding="utf8") as x: v = json.load(x)
+    except (OSError, ValueError): v = {}
+    nuevo = {}
+    for c in todos:
+        e = os.stat(c); k = [e.st_size, int(e.st_mtime)]; nuevo[c] = v[c] if c in v and v[c][0] == k else [k, _minis_de(c, CpkReader())]
+    if nuevo != v:
+        os.makedirs(ajustes.DEL_JUEGO, exist_ok=True)
+        with open(anotado + ".tmp", "w", encoding="utf8") as x: json.dump(nuevo, x)
+        os.replace(anotado + ".tmp", anotado)
+    return [(c, set(nuevo[c][1])) for c in todos]
+
+
+def _minis_de(c, r):
+    try: r.open(c); return [x.rsplit("/", 1)[-1] for e in r.files if "render/symbol/player/" in (x := e.name.lower().replace("\\", "/"))]
+    except Exception: return []      # hay cpk con otro formato
+    finally: _cerrar(r)
+
+
+def _cerrar(r):
+    try: r.close()
+    except Exception: pass
+
+
 def abierto():
     """¿Esta corriendo el juego o Sider?"""
     if os.name == "nt":

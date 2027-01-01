@@ -7,12 +7,13 @@ from tkinter import filedialog, messagebox, ttk
 
 RAIZ = os.path.dirname(os.path.abspath(__file__)); os.chdir(RAIZ); sys.path.insert(0, RAIZ)
 import actualizar
-from dialogos import PARTES, Asistente, Ayuda, BajarMotor, ElegirBase, ElegirCorte, InstalarArchivo, elegir, imagen, preguntar, rueda
+from dialogos import PARTES, Asistente, Ayuda, BajarMotor, EditarMini, ElegirBase, ElegirCorte, InstalarArchivo, elegir, imagen, preguntar, rueda
 from motor import ajustes, juego
 from motor.jugadores import Lista, armar_indice
 from motor.proyecto import FOTOS, VIDEOS, Proyecto
 
 NOMBRE = "Monzabj Face Editor"
+QUE = (("todo", "Cara y miniface"), ("cara", "Solo la cara"), ("mini", "Solo la miniface"))
 
 
 def abrir_afuera(ruta):
@@ -124,7 +125,7 @@ class App(tk.Tk):
         m = tk.Menu(s); a = tk.Menu(m, tearoff=0); m.add_cascade(label="Archivo", menu=a)
         a.add_command(label="Nueva persona...", accelerator="Ctrl+N", command=s.nueva); a.add_command(label="Agregar fotos o videos...", accelerator="Ctrl+O", command=s.agregar); a.add_command(label="Agregar una carpeta...", command=s.agregar_carpeta); a.add_command(label="Pegar fotos copiadas", accelerator="Ctrl+V", command=s.pegar); a.add_separator(); a.add_command(label="Compartir esta cara...", command=s.compartir); a.add_separator(); a.add_command(label="Guardar captura de la vista...", command=s.captura); a.add_command(label="Abrir la carpeta de esta persona", command=lambda: s.p and abrir_afuera(s.p.carpeta)); a.add_command(label="Borrar esta persona...", command=s.borrar); a.add_separator(); a.add_command(label="Salir", accelerator="Ctrl+Q", command=s.cerrar)
         e = tk.Menu(m, tearoff=0); m.add_cascade(label="Editar", menu=e); e.add_command(label="Deshacer", accelerator="Ctrl+Z", command=s.deshacer); e.add_command(label="Rehacer", accelerator="Ctrl+Y", command=s.rehacer); e.add_separator(); e.add_command(label="Sliders a cero", command=s.a_cero); e.add_command(label="Sacar los puntos corridos a mano", command=s.sin_tirones); e.add_separator(); e.add_command(label="Duplicar esta versión...", command=s.duplicar_version); e.add_command(label="Borrar esta versión", command=s.borrar_version)
-        j = tk.Menu(m, tearoff=0); m.add_cascade(label="Juego", menu=j); j.add_command(label="Instalar en el juego", command=s.instalar); j.add_command(label="Volver a una cara anterior...", command=s.restaurar); j.add_command(label="Instalar una cara que me pasaron...", command=s.instalar_archivo); j.add_command(label="Instalar de nuevo todas las personas...", command=s.instalar_todas); j.add_separator(); j.add_command(label="Carpeta del juego...", command=s.carpeta_juego); j.add_command(label="Releer la lista de jugadores", command=s.releer); j.add_command(label="Ponerle un apodo a este ID...", command=s.apodo)
+        j = tk.Menu(m, tearoff=0); m.add_cascade(label="Juego", menu=j); j.add_command(label="Instalar en el juego", command=s.instalar); j.add_command(label="Instalar solo la cara", command=lambda: s.instalar("cara")); j.add_command(label="Instalar solo la miniface", command=lambda: s.instalar("mini")); j.add_command(label="Editar la miniface...", command=s.editar_mini); j.add_separator(); j.add_command(label="Volver a la anterior...", command=s.restaurar); j.add_command(label="Instalar una cara que me pasaron...", command=s.instalar_archivo); j.add_command(label="Instalar de nuevo todas las personas...", command=s.instalar_todas); j.add_separator(); j.add_command(label="Carpeta del juego...", command=s.carpeta_juego); j.add_command(label="Releer la lista de jugadores", command=s.releer); j.add_command(label="Ponerle un apodo a este ID...", command=s.apodo)
         h = tk.Menu(m, tearoff=0); m.add_cascade(label="Ayuda", menu=h); h.add_command(label="Qué fotos sacar", command=lambda: messagebox.showinfo("Qué fotos sacar", FOTOS_AYUDA)); h.add_command(label="Atajos", command=lambda: messagebox.showinfo("Atajos", ATAJOS)); h.add_separator(); h.add_command(label="Buscar versión nueva", command=lambda: threading.Thread(target=s.buscar_version, args=(True,), daemon=True).start()); h.add_command(label="Página de la app", command=lambda: abrir_afuera(actualizar.PAGINA)); h.add_command(label="Avisar de un problema...", command=s.problema); h.add_separator(); h.add_command(label="Acerca de", command=lambda: messagebox.showinfo(NOMBRE, f"{NOMBRE} {ajustes.version()}\n\nCaras para PES 2021 y Football Life con fotos o un video.\n{actualizar.PAGINA}")); s.config(menu=m)
         for c in ("TEntry", "TCombobox", "TSpinbox"): s.bind_class(c, "<Control-a>", lambda e: (e.widget.select_range(0, "end"), e.widget.icursor("end"), "break")[-1])
         for t, f in (("<Control-n>", s.nueva), ("<Control-o>", s.agregar), ("<Control-q>", s.cerrar), ("<Control-v>", s.pegar), ("<Control-d>", s.duplicar_version), ("<Control-z>", s.deshacer), ("<Control-y>", s.rehacer), ("<Control-Shift-Z>", s.rehacer)): s.bind(t, lambda e, f=f: f())
@@ -170,9 +171,9 @@ class App(tk.Tk):
 
     def col_sliders(s, c):
         from motor_sliders import LISTA, PIEL      # solo los nombres, sin numpy
-        mi = ttk.LabelFrame(c, text="Instalar", padding=6); mi.pack(fill="x", side="bottom", pady=(6, 0)); iz = ttk.Frame(mi); iz.pack(side="left", padx=(0, 8)); s.l_mini = tk.Label(iz, width=128, height=128, bg="#666", image=s._vacia(128)); s.l_mini.pack(); s.l_vieja = ttk.Label(iz, text="Miniface"); s.l_vieja.pack(); de = ttk.Frame(mi); de.pack(side="left", fill="both", expand=True); s.mini = tk.StringVar(value="foto")
-        for v, n in (("foto", "De una foto"), ("modelo", "Del modelo 3D"), ("no", "No cambiarla")): ttk.Radiobutton(de, text=n, value=v, variable=s.mini, command=s.cambio_mini).pack(anchor="w")
-        s.foto_mini = ttk.Combobox(de, state="readonly", width=15); s.foto_mini.pack(anchor="w", pady=2); s.foto_mini.bind("<<ComboboxSelected>>", lambda e: s.cambio_mini()); s.b_inst = ttk.Button(de, text="Instalar en el juego", command=s.instalar); s.b_inst.pack(fill="x", pady=(6, 2)); ttk.Button(de, text="Volver a la anterior...", command=s.restaurar).pack(fill="x")
+        mi = ttk.LabelFrame(c, text="Instalar", padding=6); mi.pack(fill="x", side="bottom", pady=(6, 0)); iz = ttk.Frame(mi); iz.pack(side="left", padx=(0, 8)); s.l_mini = tk.Label(iz, width=128, height=128, bg="#666", image=s._vacia(128), cursor="hand2"); s.l_mini.pack(); s.l_mini.bind("<Button-1>", lambda e: s.editar_mini()); ttk.Label(iz, text="Miniface").pack(); de = ttk.Frame(mi); de.pack(side="left", fill="both", expand=True)
+        w = ttk.Button(de, text="Editar la miniface...", command=s.editar_mini); w.pack(fill="x"); Ayuda(w, "Elegir de dónde sale (una foto, el modelo 3D o una imagen tuya) y acomodarla. No hace falta tener la cara armada."); ttk.Label(de, text="Qué instalar:").pack(anchor="w", pady=(6, 0)); s.que = ttk.Combobox(de, state="readonly", width=17, values=[n for _, n in QUE]); s.que.pack(fill="x", pady=(0, 6)); s.que.bind("<<ComboboxSelected>>", lambda e: s.cambio_que()); Ayuda(s.que, "Lo que no elijas queda en el juego como está.")
+        s.b_inst = ttk.Button(de, text="Instalar en el juego", command=s.instalar); s.b_inst.pack(fill="x", pady=(0, 2)); ttk.Button(de, text="Volver a la anterior...", command=s.restaurar).pack(fill="x")
         b = ttk.Frame(c); b.pack(fill="x", side="bottom", pady=(4, 0)); ttk.Button(b, text="Deshacer", command=s.deshacer).pack(side="left"); ttk.Button(b, text="Rehacer", command=s.rehacer).pack(side="left", padx=4); ttk.Button(b, text="Todo a cero", command=s.a_cero).pack(side="right"); s.sl = {}; grupos = {}
         for x in LISTA + PIEL: grupos.setdefault(x[1], []).append(x)
         ma = ttk.Frame(c); ma.pack(fill="both", expand=True); cv = tk.Canvas(ma, highlightthickness=0, width=300, bg=ttk.Style(s).lookup("TFrame", "background")); y = ttk.Scrollbar(ma, command=cv.yview); y.pack(side="right", fill="y"); cv.pack(side="left", fill="both", expand=True); cv.config(yscrollcommand=y.set); f = ttk.Frame(cv); cv.create_window(0, 0, window=f, anchor="nw", tags="f"); f.bind("<Configure>", lambda e: cv.config(scrollregion=cv.bbox("all"))); cv.bind("<Configure>", lambda e: cv.itemconfig("f", width=e.width))
@@ -216,15 +217,15 @@ class App(tk.Tk):
         s.guardar(); s.p = Proyecto(carpeta); s.deshacer_, s.rehacer_ = [], []; d = s.p.d; s.cargando = True
         s.sugeridos = {}; s.fleq = {}; [w.config(values=[]) for w in s.partes.values()]
         if carpeta in s.rutas: s.persona.current(s.rutas.index(carpeta))
-        s.esfuerzo.set(d["esfuerzo"]); s.hasta.set(d["hasta"]); s.barba.current({"auto": 0, "si": 1, "no": 2}[d.get("barba", "auto")]); s.sin_barba.set(d["sin_barba"]); s.con_motor.set(d.get("motor", True) and s.motor_puesto()); s.mini.set(d["mini"]); s.buscar.set(""); s.poner_sliders(d["sliders"]); s.cargando = False; s.mostrar_versiones(); s.mostrar_base(); s.mostrar_jugador(); s.llenar_tabla(); s.l_avance.config(text=""); s.barra["value"] = 0; s.linea = None; s.pedir_abrir()
+        s.esfuerzo.set(d["esfuerzo"]); s.hasta.set(d["hasta"]); s.barba.current({"auto": 0, "si": 1, "no": 2}[d.get("barba", "auto")]); s.sin_barba.set(d["sin_barba"]); s.con_motor.set(d.get("motor", True) and s.motor_puesto()); s.buscar.set(""); s.poner_sliders(d["sliders"]); s.cargando = False; s.mostrar_versiones(); s.mostrar_base(); s.mostrar_jugador(); s.llenar_tabla(); s.l_avance.config(text=""); s.barra["value"] = 0; s.linea = None; s.pedir_abrir()
 
     def pedir_abrir(s): s.hay = False; s.cv.delete("all"); s.estado("Abriendo..."); s.motor.pedir("abrir", s.abierto, carpeta=s.p.carpeta)
 
     def abierto(s, r, _):
         if r.get("error"): return s.estado(r["error"])
         s.hay = r["hay"]; s.fotos_modelo = [f["archivo"] for f in r.get("fotos", [])]; s.foto.config(values=s.fotos_modelo); s.llenar_tabla()
-        if not s.hay: s.im.pop("vista", None); s.cv.delete("all"); s.cv.create_text(s.cv.winfo_width() / 2, s.cv.winfo_height() / 2, fill="white", justify="center", text="La cara se armó con una versión anterior. Tocá “Armar cara” para rehacerla." if r.get("viejo") else "Agregá fotos y tocá “Armar cara”.\n\nLo ideal: 15 o más, de frente, de 3/4 y de perfil de los dos lados."); s.estado(""); return
-        s.foto.current(0); m = s.p.d.get("mini_foto"); s.foto_mini.config(values=s.fotos_modelo); s.foto_mini.set(m if m in s.fotos_modelo else s.fotos_modelo[0]); s.estado("Listo."); s.ver(); s.pedir_mini()
+        if not s.hay: s.im.pop("vista", None); s.cv.delete("all"); s.cv.create_text(s.cv.winfo_width() / 2, s.cv.winfo_height() / 2, fill="white", justify="center", text="La cara se armó con una versión anterior. Tocá “Armar cara” para rehacerla." if r.get("viejo") else "Agregá fotos y tocá “Armar cara”.\n\nLo ideal: 15 o más, de frente, de 3/4 y de perfil de los dos lados.\n\nPara cambiar solo la miniface alcanza con una."); s.estado(""); s.pedir_mini(); return
+        s.foto.current(0); s.estado("Listo."); s.ver(); s.pedir_mini()
         if r.get("cortes"):
             s.poner_sugeridos(r)
             if s.p.d["pelo"]["modo"] == "partes" and not s.p.d["pelo"].get("arriba"): s.buscar_pelo()      # persona nueva: el corte se elige solo
@@ -280,7 +281,7 @@ class App(tk.Tk):
         if not s.p or not s.hay: return messagebox.showinfo("Compartir", "Primero armá la cara.")
         a = filedialog.asksaveasfilename(title="Compartir esta cara", defaultextension=".zip", initialdir=getattr(s, "ultima_carpeta", os.path.expanduser("~")), initialfile=f"{s.p.d['nombre']}.zip", filetypes=[("Cara para compartir", "*.zip")])
         if not a: return
-        s.guardar(); d = s.datos_vista(); s.estado("Preparando el archivo..."); s.motor.pedir("compartir", lambda r, _: s.estado(r["error"]) if r.get("error") else (s.estado(f"Guardada en {a}"), messagebox.showinfo("Compartir", "Listo. La otra persona la instala desde el menú Juego, “Instalar una cara que me pasaron”.\n\nEl archivo lleva la cara armada y la miniface, no tus fotos.")), archivo=a, nombre=s.p.d["nombre"], id=s.p.d["id"] or 1, sliders=d["sliders"], tirones=d["tirones"], con_mini=s.mini.get() != "no", mini_de=s.mini.get(), mini_foto=s.foto_mini.get())
+        s.guardar(); d = s.datos_vista(); s.estado("Preparando el archivo..."); s.motor.pedir("compartir", lambda r, _: s.estado(r["error"]) if r.get("error") else (s.estado(f"Guardada en {a}"), messagebox.showinfo("Compartir", "Listo. La otra persona la instala desde el menú Juego, “Instalar una cara que me pasaron”.\n\nEl archivo lleva la cara armada y la miniface, no tus fotos.")), archivo=a, nombre=s.p.d["nombre"], id=s.p.d["id"] or 1, sliders=d["sliders"], tirones=d["tirones"], que="cara" if s.p.d["instalar"] == "cara" else "todo", **s.p.miniface())
 
     def instalar_archivo(s, archivo=None):
         if juego.listo(): return Asistente(s, s.juego_listo)
@@ -297,7 +298,7 @@ class App(tk.Tk):
             t = tempfile.mkdtemp(); a = os.path.join(t, time.strftime("pegada_%H%M%S") + ".png")
             with open(a, "wb") as f: f.write(im)
             l = [a]
-        n = s.p.agregar(l) if l else 0; s.llenar_tabla(); s.estado(f"Entraron {n} archivo(s)." if n else "No hay fotos ni videos copiados.")
+        n = s.p.agregar(l) if l else 0; s.llenar_tabla(); s.estado(f"Entraron {n} archivo(s)." if n else "No hay fotos ni videos copiados."); s.pedir_mini()
         if im: shutil.rmtree(t, ignore_errors=True)
 
     def borrar(s):
@@ -328,7 +329,7 @@ class App(tk.Tk):
     def agregar(s, carpeta=False):
         if not s.p: return s.nueva()
         l = s.elegir_archivos(carpeta)
-        if l: n = s.p.agregar(l); s.llenar_tabla(); s.estado(f"Entraron {n} archivo(s)." if n else "No había nada nuevo para agregar.")
+        if l: n = s.p.agregar(l); s.llenar_tabla(); s.estado(f"Entraron {n} archivo(s)." if n else "No había nada nuevo para agregar."); s.pedir_mini()
 
     def agregar_carpeta(s): s.agregar(True)
 
@@ -357,7 +358,7 @@ class App(tk.Tk):
 
     def sacar(s):
         e = s.tabla.selection()
-        if e and messagebox.askyesno("Sacar fotos", f"¿Sacar {len(e)} archivo(s) de esta persona?\nTus originales no se tocan."): [s.p.sacar(n) for n in e]; s.llenar_tabla()
+        if e and messagebox.askyesno("Sacar fotos", f"¿Sacar {len(e)} archivo(s) de esta persona?\nTus originales no se tocan."): [s.p.sacar(n) for n in e]; s.llenar_tabla(); s.pedir_mini()
 
     def ver_archivo(s):
         if s.tabla.selection(): abrir_afuera(s.p.ruta("fotos", s.tabla.selection()[0]))
@@ -622,34 +623,67 @@ class App(tk.Tk):
     def sin_tirones(s): s.p and (s.marca(), s.p.d.update(tirones=[]), s.guardar(), s.ver())
 
     # ---------- miniface e instalar ----------
-    def cambio_mini(s): s.p and (s.p.d.update(mini=s.mini.get(), mini_foto=s.foto_mini.get()), s.p.guardar(), s.pedir_mini())
+    def cambio_que(s):
+        if s.p: s.p.d["instalar"] = QUE[s.que.current()][0]; s.p.guardar()
+
+    def fotos_mini(s):
+        """Las fotos que sirven para la miniface: primero las de frente que ya se usaron y despues las demas."""
+        f = [x["archivo"] for x in s.p.d["fotos"] if not x.get("video")]; return s.fotos_modelo + [x for x in f if x not in s.fotos_modelo]
+
+    def mostrar_mini_opciones(s):
+        """Deja elegida una foto si todavia no hay ninguna."""
+        d = s.p.d; f = s.fotos_mini(); s.que.current([k for k, _ in QUE].index(d["instalar"]))
+        if d["mini_foto"] not in f: d["mini_foto"] = f[0] if f else ""
 
     def pedir_mini(s):
-        s.foto_mini.config(state="readonly" if s.mini.get() == "foto" else "disabled")
-        if not s.hay: return
-        if s.mini.get() == "no": s.l_mini.config(image=s._vacia(128)); return
-        d = s.datos_vista(); s.motor.pedir("mini", s.llego_mini, lado=128, de=s.mini.get(), archivo=s.foto_mini.get(), sliders=d["sliders"], tirones=d["tirones"])
+        if not s.p: return
+        s.mostrar_mini_opciones(); m = s.p.miniface(); p = s.p
+        if m["mini_de"] == "modelo" and not s.hay or m["mini_de"] != "modelo" and not m["mini_foto"]: s.im.pop("mini", None); return s.l_mini.config(image=s._vacia(128))
+        d = s.datos_vista() if s.hay else dict(sliders={}, tirones=[])
 
-    def llego_mini(s, r, datos):
-        if r.get("error"): return s.estado(r["error"])
-        s.im["mini"] = imagen(r, datos); s.l_mini.config(image=s.im["mini"], width=128, height=128)
+        def llego(r, datos):
+            if s.p is not p: return
+            if r.get("error"): s.l_mini.config(image=s._vacia(128)); return s.estado(f"Miniface: {r['error']}")
+            s.im["mini"] = imagen(r, datos); s.l_mini.config(image=s.im["mini"], width=128, height=128)
+        s.motor.pedir("mini", llego, lado=128, de=m["mini_de"], archivo=m["mini_foto"], espejada=m["mini_espejada"], ajuste=m["mini_ajuste"], sliders=d["sliders"], tirones=d["tirones"])
 
-    def instalar(s):
-        if not s.hay: return messagebox.showinfo("Instalar", "Primero armá la cara.")
-        i = s.p.d["id"]
+    def editar_mini(s):
+        if not s.p: return s.estado("Primero creá una persona.")
+        if juego.listo(): return Asistente(s, s.juego_listo)
+        s.mostrar_mini_opciones(); EditarMini(s)
+
+    def aparte(s, orden, luego, **d):
+        """Un pedido que puede tardar, en otro motor para no frenar lo que se esta moviendo."""
+        m = Motor(lambda *a: s.eventos.put(a)); m.pedir(orden, luego, **d); m.pedir("salir")
+
+    def pegada(s):
+        """La imagen o el archivo que haya copiado, como ruta. None si no hay."""
+        l, im = _portapapeles(s)
+        if im:
+            a = os.path.join(s.p.carpeta, "salida", "pegada.png")
+            with open(a, "wb") as f: f.write(im)
+            return a
+        return next((x for x in l if x.lower().endswith(FOTOS)), None)
+
+    def instalar(s, que=None):
+        """que: todo, cara o mini. Si no se dice, lo elegido en la ventana."""
+        if not s.p: return
+        que = que or s.p.d["instalar"]; m = s.p.miniface(); i = s.p.d["id"]
+        if que != "mini" and not s.hay: return messagebox.showinfo("Instalar", "Primero armá la cara. Si querés cambiar solo la miniface, elegí “Solo la miniface” en “Qué instalar”.")
+        if que != "cara" and (not s.hay if m["mini_de"] == "modelo" else not m["mini_foto"]): return messagebox.showinfo("Instalar", "Falta elegir de dónde sale la miniface. Tocá “Editar la miniface...”.")
         if not i: s.e_buscar.focus_set(); return messagebox.showinfo("Instalar", "Elegí arriba a qué jugador reemplaza.")
-        n = s.lista.nombre(i) if s.lista else ""
-        if not messagebox.askokcancel("Instalar", f"Se va a reemplazar la cara{' y la miniface' if s.mini.get() != 'no' else ''} de:\n\n{n or 'jugador'}  (ID {i})\n\nLo que haya ahora se guarda para poder volver."): return
-        s.guardar(); d = s.datos_vista(); s.b_inst.config(state="disabled"); s.estado("Instalando..."); s.motor.pedir("instalar", s.instalada, id=i, sliders=d["sliders"], tirones=d["tirones"], con_mini=s.mini.get() != "no", mini_de=s.mini.get(), mini_foto=s.foto_mini.get())
+        n = s.lista.nombre(i) if s.lista else ""; q = {"todo": "la cara y la miniface", "cara": "solo la cara (la miniface queda como está)", "mini": "solo la miniface (la cara queda como está)"}[que]
+        if not messagebox.askokcancel("Instalar", f"Se va a reemplazar {q} de:\n\n{n or 'jugador'}  (ID {i})\n\nLo que haya ahora se guarda para poder volver."): return
+        s.guardar(); d = s.datos_vista() if s.hay else dict(sliders={}, tirones=[]); s.b_inst.config(state="disabled"); s.estado("Instalando..."); s.motor.pedir("instalar", s.instalada, id=i, sliders=d["sliders"], tirones=d["tirones"], que=que, **m); return True
 
     def instalada(s, r, _):
         s.b_inst.config(state="normal")
         if r.get("error"): s.estado(""); return messagebox.showerror("No se instaló", r["error"])
-        s.estado(f"Instalada en el ID {s.p.d['id']}" + (" con miniface." if r["mini"] else ".") + " Ya podés abrir el juego.")
+        s.estado(("Cara y miniface instaladas" if r["cara"] and r["mini"] else "Cara instalada" if r["cara"] else "Miniface instalada") + f" en el ID {s.p.d['id']}. Ya podés abrir el juego.")
 
     def instalar_todas(s):
         """Para despues de actualizar el juego o el paquete de caras, que pisan lo instalado."""
-        s.guardar(); P = [p for p in map(Proyecto, Proyecto.todos()) if p.d["id"] and os.path.exists(p.ruta("salida", "resultado.pkl"))]; ids = [str(p.d["id"]) for p in P]; rep = sorted({i for i in ids if ids.count(i) > 1})
+        s.guardar(); P = [p for p in map(Proyecto, Proyecto.todos()) if p.d["id"] and (p.d["instalar"] == "mini" or os.path.exists(p.ruta("salida", "resultado.pkl")))]; ids = [str(p.d["id"]) for p in P]; rep = sorted({i for i in ids if ids.count(i) > 1})
         if not P: return messagebox.showinfo("Instalar todas", "Ninguna persona tiene la cara armada y un jugador elegido.")
         if rep: return messagebox.showinfo("Instalar todas", "Hay más de una persona en el mismo ID: " + ", ".join(rep) + ".\nCambiale el jugador a una y volvé a probar.")
         if not messagebox.askokcancel("Instalar todas", "Se van a instalar:\n\n" + "\n".join(f"{p.d['nombre']}  (ID {p.d['id']})" for p in P[:15]) + (f"\ny {len(P) - 15} más" if len(P) > 15 else "") + "\n\nLo que haya ahora se guarda para poder volver."): return
@@ -663,7 +697,11 @@ class App(tk.Tk):
     def restaurar(s):
         i = s.p and s.p.d["id"]; d = os.path.join(ajustes.RESPALDOS, str(i)); l = sorted((x for x in os.listdir(d) if os.path.exists(os.path.join(d, x, "info.json"))), reverse=True) if i and os.path.isdir(d) else []
         if not l: return messagebox.showinfo("Volver", "Con este programa todavía no instalaste nada en ese ID.")
-        n = elegir(s, "Volver a una cara anterior", f"Dejar el ID {i} como estaba antes de la instalación del:", [x.replace("_", "  ").replace("-", "/", 2) for x in l])
+        def que(x):
+            try: p = json.load(open(os.path.join(d, x, "info.json")))["puso"]
+            except (OSError, ValueError, KeyError): return ""
+            return "   cara y miniface" if len(p) > 1 else "   solo la miniface" if p == ["mini"] else "   solo la cara"
+        n = elegir(s, "Volver a la anterior", f"Dejar el ID {i} como estaba antes de instalar:", [x.replace("_", "  ").replace("-", "/", 2).replace("-", ":") + que(x) for x in l])
         if n is None: return
         r = subprocess.run([sys.executable, "-c", "import sys; from motor import paquete; paquete.restaurar(sys.argv[1], sys.argv[2])", str(i), l[n]], cwd=RAIZ, capture_output=True, text=True); messagebox.showinfo("Volver", "Listo, quedó como antes.") if r.returncode == 0 else messagebox.showerror("Volver", (r.stderr.strip().split("\n") or ["Falló"])[-1].replace("RuntimeError: ", ""))
 

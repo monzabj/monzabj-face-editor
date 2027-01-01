@@ -1,5 +1,12 @@
 # Cambios
 
+## 1.3.0
+
+- **Cara y miniface por separado.** En “Qué instalar” elegís las dos, solo la cara o solo la miniface. Lo que no elijas queda en el juego como está, y “Volver a la anterior” también las trata por separado.
+- **Ventana nueva para editar la miniface.** Sale de una foto, del modelo 3D o de una imagen tuya ya lista (también pegada con Ctrl+V). Se mueve con el mouse, se agranda con la rueda y se aclara u oscurece, al lado de la que hay hoy en el juego.
+- **Solo la miniface, sin armar la cara.** Alcanza con una foto.
+- **Las minifaces sacadas de una foto salen mucho mejor.** Antes quedaban como una careta: ahora se ven las orejas, el cuello y la ropa, con el encuadre de las del juego y sin borde claro alrededor.
+
 ## 1.2.0
 
 - **Las caras se parecen mucho más.** La app ahora calcula de dónde venía la luz en cada foto y se la saca: lo que coincide entre todas las fotos es piel, lo que cambia es sombra o brillo. Ya no quedan manchas ni brillos pegados.

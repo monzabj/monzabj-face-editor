@@ -4,7 +4,7 @@ from . import ajustes
 
 FOTOS = (".jpg", ".jpeg", ".png", ".webp", ".heic", ".bmp", ".tif", ".tiff", ".avif")
 VIDEOS = (".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v", ".3gp")
-NUEVO = dict(nombre="", id="", base="", sin_barba=True, barba="auto", esfuerzo="normal", hasta="08:00", fotos=[], sliders={}, tirones=[], mini="foto", mini_foto="", pelo=dict(modo="base", arriba="", costados="", nuca="", flequillo=0, volumen=0), version="Principal", versiones={})
+NUEVO = dict(nombre="", id="", base="", sin_barba=True, barba="auto", esfuerzo="normal", hasta="08:00", fotos=[], sliders={}, tirones=[], mini="foto", mini_foto="", mini_imagen="", mini_ajustes={}, instalar="todo", pelo=dict(modo="base", arriba="", costados="", nuca="", flequillo=0, volumen=0), version="Principal", versiones={})
 
 
 class Proyecto:
@@ -13,6 +13,7 @@ class Proyecto:
         try: s.d.update(json.load(open(s.archivo)))
         except (OSError, ValueError): pass
         if s.d["version"] not in s.d["versiones"]: s.d["versiones"][s.d["version"]] = {k: s.d[k] for k in ("base", "pelo", "sliders", "tirones")}
+        if s.d["mini"] == "no": s.d.update(mini="foto", instalar="cara")      # hasta la 1.2 era "No cambiarla"
         for c in ("fotos", "salida"): os.makedirs(os.path.join(carpeta, c), exist_ok=True)
 
     @staticmethod
@@ -32,6 +33,19 @@ class Proyecto:
         os.replace(t, s.archivo)
 
     def ruta(s, *x): return os.path.join(s.carpeta, *x)
+
+    def miniface(s):
+        """De donde sale la miniface y como se acomodo, tal como lo pide el motor."""
+        de = s.d["mini"]; a = s.d["mini_imagen"] if de == "imagen" else s.d["mini_foto"] if de == "foto" else ""; f = next((f for f in s.d["fotos"] if f["archivo"] == a), {}) if de == "foto" else {}
+        return dict(mini_de=de, mini_foto=a, mini_espejada=bool(f.get("espejada")), mini_ajuste=s.d["mini_ajustes"].get(f"{de}:{a}") or {})
+
+    def ajustar_mini(s, **c): m = s.miniface(); s.d["mini_ajustes"][f"{m['mini_de']}:{m['mini_foto']}"] = {k: v for k, v in dict(m["mini_ajuste"], **c).items() if v not in (None, 0)}
+
+    def imagen_mini(s, archivo):
+        """Guarda una imagen ya lista para la miniface. Va aparte de las fotos: no se usa para armar la cara."""
+        n = "miniface" + os.path.splitext(archivo)[1].lower()
+        if os.path.abspath(archivo) != os.path.abspath(s.ruta(n)): shutil.copy2(archivo, s.ruta(n))
+        s.d.update(mini="imagen", mini_imagen=n); s.d["mini_ajustes"].pop(f"imagen:{n}", None); s.guardar()
 
     def agregar(s, archivos):
         """Copia fotos y videos al proyecto. Devuelve cuantos entraron."""

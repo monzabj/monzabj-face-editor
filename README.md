@@ -30,7 +30,7 @@ bash ~/.local/share/monzabj-face-editor/programa/actual/instalar.sh --desinstala
 2. Arriba, en **Reemplaza a**, buscá al jugador por nombre, equipo o ID.
 3. **Armar cara.** Tarda entre 1 y 3 minutos, o hasta 5 con el motor de detalle.
 4. Retocá lo que quieras con los controles de la derecha, comparando con la foto.
-5. **Instalar en el juego**, con el juego cerrado. Lo que había antes se guarda y se puede volver.
+5. **Instalar en el juego**, con el juego cerrado. En **Qué instalar** elegís si va la cara, la miniface o las dos. Lo que había antes se guarda y se puede volver.
 
 ### Qué fotos sirven
 
@@ -45,6 +45,14 @@ La casilla **Motor de detalle** usa [HRN](https://github.com/youngLBW/HRN), un p
 Con fotos de personas suele parecerse bastante más. Con caras hechas por computadora no: ahí la app sola midió un poco mejor. Si dudás, duplicá la persona y probá de las dos formas.
 
 Es opcional y **solo para uso personal**: incluye el Basel Face Model, que no permite uso comercial.
+
+### La miniface
+
+![Editar la miniface](imagenes/miniface.png)
+
+**Editar la miniface...** la arma con una foto, con el modelo 3D o con una imagen tuya ya lista, y muestra al lado la que hay hoy en el juego. Le saca el fondo y la encuadra como las del juego; después la podés mover, agrandar o aclarar.
+
+Para cambiar **solo la miniface** de un jugador no hace falta armar la cara: creá la persona, agregá una foto, elegí a quién reemplaza y tocá **Instalar solo la miniface**.
 
 ### El pelo
 

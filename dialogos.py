@@ -1,7 +1,7 @@
 """Ventanas secundarias: ayuda, preguntas, eleccion de cabeza y de corte, y la preparacion de la primera vez."""
 import json, os, subprocess, sys, threading
 import tkinter as tk
-from tkinter import ttk
+from tkinter import filedialog, ttk
 from motor import ajustes, juego
 
 PARTES = (("arriba", "Adelante y arriba"), ("costados", "Costados"), ("nuca", "Nuca"))
@@ -185,6 +185,77 @@ class InstalarArchivo(tk.Toplevel):
     def listo(s, r, i):
         if r.get("error"): return s.winfo_exists() and (s.ok.config(state="normal"), s.t.config(text=r["error"][:70]))
         s.app.estado(f"Instalada en el ID {i}" + (" con miniface." if r["mini"] else ".") + " Ya podés abrir el juego."); s.winfo_exists() and s.destroy()
+
+
+# ---------- miniface ----------
+class EditarMini(tk.Toplevel):
+    """De donde sale la miniface y como queda, al lado de la que hay hoy en el juego."""
+    LADO = 352
+
+    def __init__(s, app):
+        super().__init__(app); s.app = app; s.p = app.p; s.title("Miniface"); s.transient(app); s.resizable(False, False); s.im = {}; s.pide = s.falta = False; s.xy = None; d = s.p.d; f = ttk.Frame(s, padding=10); f.pack(); s.wm_geometry(f"+{app.winfo_rootx() + 260}+{app.winfo_rooty() + 90}"); iz = ttk.Frame(f); iz.pack(side="left", anchor="n"); de = ttk.Frame(f, padding=(12, 0, 0, 0)); de.pack(side="left", fill="both", anchor="n")
+        s.cv = tk.Canvas(iz, width=s.LADO, height=s.LADO, bg="#666", highlightthickness=0, cursor="fleur"); s.cv.pack(); ttk.Label(iz, text="Arrastrá para mover. Rueda: más chica o más grande.").pack(anchor="w", pady=(4, 0)); s.cv.bind("<ButtonPress-1>", lambda e: setattr(s, "xy", (e.x, e.y))); s.cv.bind("<B1-Motion>", s.mover); s.cv.bind("<ButtonRelease-1>", lambda e: s.p.guardar()); rueda(s.cv, lambda n: s.zoom.set(max(-60, min(100, s.zoom.get() + 4 * n))))
+        g = ttk.LabelFrame(de, text="Sale de", padding=6); g.pack(fill="x"); g.columnconfigure(1, weight=1); s.de = tk.StringVar(value=d["mini"])
+        ttk.Radiobutton(g, text="Una foto", value="foto", variable=s.de, command=s.cambio).grid(row=0, column=0, sticky="w"); s.foto = ttk.Combobox(g, state="readonly", width=20, values=app.fotos_mini()); s.foto.set(d["mini_foto"]); s.foto.grid(row=0, column=1, sticky="ew", padx=(6, 0)); s.foto.bind("<<ComboboxSelected>>", lambda e: (s.de.set("foto"), s.cambio()))
+        ttk.Radiobutton(g, text="Una imagen", value="imagen", variable=s.de, command=s.cambio).grid(row=1, column=0, sticky="w"); w = ttk.Button(g, text="Elegir...", command=s.elegir); w.grid(row=1, column=1, sticky="w", padx=(6, 0), pady=2); Ayuda(w, "Una imagen ya lista, por ejemplo hecha con otro programa. Si tiene el fondo transparente se respeta; si no, la app lo saca. También podés pegarla con Ctrl+V.")
+        w = ttk.Radiobutton(g, text="El modelo 3D", value="modelo", variable=s.de, command=s.cambio); w.grid(row=2, column=0, columnspan=2, sticky="w"); w.config(state="normal" if app.hay else "disabled")
+        g = ttk.LabelFrame(de, text="Retoque", padding=6); g.pack(fill="x", pady=(8, 0)); g.columnconfigure(1, weight=1); s.zoom, s.luz, s.ropa = tk.DoubleVar(), tk.DoubleVar(), tk.BooleanVar(value=True)
+        for i, (n, v, a, b) in enumerate((("Tamaño", s.zoom, -60, 100), ("Luz", s.luz, -100, 100))): ttk.Label(g, text=n).grid(row=i, column=0, sticky="w"); e = ttk.Scale(g, from_=a, to=b, variable=v); e.grid(row=i, column=1, sticky="ew", padx=(6, 0)); e.bind("<Double-Button-1>", lambda e, v=v: (v.set(0), "break")[1]); e.bind("<ButtonRelease-1>", lambda e: s.p.guardar()); v.trace_add("write", lambda *_: s.retoco())
+        s.b_ropa = ttk.Checkbutton(g, text="Que se vea la ropa", variable=s.ropa, command=s.retoco); s.b_ropa.grid(row=2, column=0, columnspan=2, sticky="w"); ttk.Button(g, text="Como estaba", command=s.a_cero).grid(row=3, column=0, columnspan=2, sticky="w", pady=(4, 0))
+        g = ttk.LabelFrame(de, text="Hoy en el juego", padding=6); g.pack(fill="x", pady=(8, 0)); s.l_hoy = tk.Label(g, width=112, height=112, bg="#666", image=s._vacia()); s.l_hoy.pack(side="left"); s.t_hoy = ttk.Label(g, text="Elegí primero a qué jugador reemplaza.", wraplength=150); s.t_hoy.pack(side="left", padx=8)
+        b = ttk.Frame(de); b.pack(fill="x", pady=(10, 0)); s.ok = ttk.Button(b, text="Instalar solo la miniface", command=s.instalar); s.ok.pack(side="left"); ttk.Button(b, text="Cerrar", command=s.cerrar).pack(side="right", padx=(6, 0)); s.t = ttk.Label(de, text="", wraplength=300); s.t.pack(fill="x", pady=(6, 0))
+        s.bind("<Escape>", lambda e: s.cerrar()); s.bind("<Control-v>", s.pegar); s.protocol("WM_DELETE_WINDOW", s.cerrar); s.cambio(); s.hoy()
+
+    def _vacia(s): s.im["vacia"] = tk.PhotoImage(master=s, width=112, height=112); return s.im["vacia"]
+    def cerrar(s): s.p.guardar(); s.destroy(); s.app.p is s.p and s.app.pedir_mini()
+
+    def cambio(s):
+        """Otra foto u otro origen: cada uno se acuerda de como se acomodo."""
+        d = s.p.d
+        if s.de.get() == "imagen" and not d["mini_imagen"]: s.de.set(d["mini"]); return s.elegir()
+        d["mini"] = s.de.get(); d["mini_foto"] = s.foto.get(); s.p.guardar(); a = s.p.miniface()["mini_ajuste"]; s.quieto = True; s.zoom.set((a.get("zoom") or 1) * 100 - 100); s.luz.set(a.get("luz") or 0); s.ropa.set(a.get("ropa") is not False); s.quieto = False; s.b_ropa.config(state="normal" if d["mini"] != "modelo" else "disabled"); s.ver()
+
+    def retoco(s):
+        if s.quieto: return
+        z = s.zoom.get(); s.p.ajustar_mini(zoom=None if abs(z) < 1 else round(1 + z / 100, 3), luz=round(s.luz.get()), ropa=None if s.ropa.get() else False); s.ver()
+
+    def a_cero(s): s.p.ajustar_mini(x=0, y=0, zoom=None, luz=0, ropa=None); s.cambio()
+
+    def mover(s, e):
+        a = s.p.miniface()["mini_ajuste"]; z = a.get("zoom") or 1; n = {k: round(max(-1, min(1, (a.get(k) or 0) + d / s.LADO / z)), 4) for k, d in (("x", e.x - s.xy[0]), ("y", e.y - s.xy[1]))}; s.xy = (e.x, e.y); s.p.ajustar_mini(**n); s.ver()
+
+    def elegir(s):
+        a = filedialog.askopenfilename(parent=s, title="Elegí la imagen", initialdir=getattr(s.app, "ultima_carpeta", os.path.expanduser("~")), filetypes=[("Imágenes", "*.png *.webp *.jpg *.jpeg *.heic *.avif *.PNG *.JPG"), ("Todo", "*")])
+        if a: s.app.ultima_carpeta = os.path.dirname(a); s.usar(a)
+
+    def pegar(s, e=None):
+        a = s.app.pegada(); s.usar(a) if a else s.t.config(text="No hay ninguna imagen copiada."); return "break"
+
+    def usar(s, a): s.p.imagen_mini(a); s.de.set("imagen"); s.cambio()
+
+    def ver(s):
+        """Un pedido por vez: mientras se arrastra solo importa el ultimo."""
+        if s.pide: s.falta = True; return
+        m = s.p.miniface(); d = s.app.datos_vista() if s.app.hay else dict(sliders={}, tirones=[]); s.pide = True; s.app.motor.pedir("mini", s.llego, lado=s.LADO, de=m["mini_de"], archivo=m["mini_foto"], espejada=m["mini_espejada"], ajuste=m["mini_ajuste"], sliders=d["sliders"], tirones=d["tirones"])
+
+    def llego(s, r, datos):
+        if not s.winfo_exists(): return
+        s.pide = False; s.cv.delete("all"); s.t.config(text=r.get("error", ""))
+        if not r.get("error"): s.im["nueva"] = tk.PhotoImage(master=s, data=b"P6 %d %d 255\n" % (r["w"], r["h"]) + datos); s.cv.create_image(0, 0, image=s.im["nueva"], anchor="nw")
+        s.ok.config(state="disabled" if r.get("error") else "normal"); s.b_ropa.config(state="disabled" if r.get("recortada") or s.p.d["mini"] == "modelo" else "normal")
+        if s.falta: s.falta = False; s.ver()
+
+    def hoy(s):
+        i = s.p.d["id"]
+        if i: s.t_hoy.config(text="Buscando..."); s.app.aparte("mini_actual", s.llego_hoy, id=i, lado=112)
+
+    def llego_hoy(s, r, datos):
+        if not s.winfo_exists(): return
+        if r.get("error") or not r["w"]: s.l_hoy.config(image=s._vacia()); return s.t_hoy.config(text=r.get("error") or "Ese jugador no tiene miniface.")
+        s.im["hoy"] = tk.PhotoImage(master=s, data=b"P6 %d %d 255\n" % (r["w"], r["h"]) + datos); s.l_hoy.config(image=s.im["hoy"]); s.t_hoy.config(text={"instalada": "La que instalaste.", "la que trae el juego": "La que trae el juego."}.get(r["de"]) or f"Del mod “{r['de']}”.")
+
+    def instalar(s):
+        if s.app.instalar("mini"): s.app.motor.pedir("mini_actual", s.llego_hoy, id=s.p.d["id"], lado=112)
 
 
 # ---------- primera vez ----------

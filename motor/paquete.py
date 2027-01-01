@@ -95,14 +95,15 @@ def _brillo_cejas(srm, capas, rgb):
 
 # ---------- instalar ----------
 def instalar(carpeta, id_, mini=None):
-    """Copia la cara (y la miniface) al juego. Lo que habia antes va a respaldos/ID/fecha."""
+    """Copia al juego la cara, la miniface o las dos (lo que venga en None no se toca). Lo que habia antes va a respaldos/ID/fecha."""
     if juego.abierto(): raise RuntimeError("El juego está abierto. Cerralo y volvé a instalar.")
-    juego.activar_destino(); id_ = str(int(id_)); dest = juego.carpeta_cara(id_); dm = os.path.join(juego.carpeta_mini(), id_ + ".dds"); marca = time.strftime("%Y-%m-%d_%H-%M-%S"); r = os.path.join(RESPALDOS, id_, marca); hubo = []
+    juego.activar_destino(); id_ = str(int(id_)); dest = juego.carpeta_cara(id_); dm = os.path.join(juego.carpeta_mini(), id_ + ".dds"); hubo = []
+    while os.path.exists(r := os.path.join(RESPALDOS, id_, time.strftime("%Y-%m-%d_%H-%M-%S"))): time.sleep(.1)      # dos instalaciones en el mismo segundo
     os.makedirs(r)
-    if os.path.isdir(dest): shutil.copytree(dest, os.path.join(r, "cara")); hubo.append("cara")
+    if carpeta is not None and os.path.isdir(dest): shutil.copytree(dest, os.path.join(r, "cara")); hubo.append("cara")
     if mini is not None and os.path.exists(dm): shutil.copy2(dm, os.path.join(r, "mini.dds")); hubo.append("mini")
-    json.dump(dict(id=id_, habia=hubo, puso=["cara"] + (["mini"] if mini is not None else [])), open(os.path.join(r, "info.json"), "w"))
-    _reemplazar(carpeta, dest)
+    json.dump(dict(id=id_, habia=hubo, puso=["cara"] * (carpeta is not None) + ["mini"] * (mini is not None)), open(os.path.join(r, "info.json"), "w"))
+    if carpeta is not None: _reemplazar(carpeta, dest)
     if mini is not None:
         os.makedirs(os.path.dirname(dm), exist_ok=True); open(dm + ".tmp", "wb").write(mini); os.replace(dm + ".tmp", dm)
     return dest
@@ -123,7 +124,8 @@ def restaurar(id_, marca):
     """Vuelve a lo que habia antes de esa instalacion."""
     if juego.abierto(): raise RuntimeError("El juego está abierto. Cerralo y volvé a probar.")
     id_ = str(int(id_)); r = os.path.join(RESPALDOS, id_, marca); i = json.load(open(os.path.join(r, "info.json"))); dest = juego.carpeta_cara(id_); dm = os.path.join(juego.carpeta_mini(), id_ + ".dds")
-    if "cara" in i["habia"]: _reemplazar(os.path.join(r, "cara"), dest)
+    if "cara" not in i["puso"]: pass
+    elif "cara" in i["habia"]: _reemplazar(os.path.join(r, "cara"), dest)
     elif os.path.isdir(dest): shutil.move(dest, os.path.join(r, "cara_sacada_" + time.strftime("%H%M%S")))
     if "mini" in i["puso"]:
         if "mini" in i["habia"]: shutil.copy2(os.path.join(r, "mini.dds"), dm)

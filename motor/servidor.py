@@ -3,7 +3,7 @@ y, si trae imagen, los bytes RGB atras."""
 import copy, json, os, pickle, sys, time, traceback
 os.environ.setdefault("OMP_NUM_THREADS", str(max(2, (os.cpu_count() or 4) - 2)))
 import numpy as np
-from . import cabeza, camara, compartir, detector, forma, juego, mini, paquete, parecidos, pelo, pes, piel, sliders, trabajo, vuelta
+from . import cabeza, camara, compartir, dds, detector, forma, juego, mini, paquete, parecidos, pelo, pes, piel, sliders, trabajo, vuelta
 from .imagen import guardar, leer
 from .dibujo import Escena
 from .proyecto import Proyecto
@@ -145,33 +145,49 @@ class Motor:
 
     # ---------- salida ----------
     def mini(s, d):
-        if d.get("de") == "foto" and d.get("archivo"):
-            f = next((x for x in s.r["fotos"] if x["archivo"] == d["archivo"]), None) if s.r else None
-            if f: im, _, P = s._foto(f["archivo"])
-            else:
-                im = leer(s.p.ruta("fotos", d["archivo"]), 1600); P, c = detector.buscar(im)
-                if P is None: return dict(error="No encuentro la cara en esa foto.")
-            s._mini = mini.de_foto(im, P)
+        """Arma la miniface y devuelve como se ve. de: foto, imagen (ya lista) o modelo."""
+        aj = d.get("ajuste") or {}
+        if d.get("de") in ("foto", "imagen"):
+            if not d.get("archivo"): return dict(error="Elegí una foto." if d["de"] == "foto" else "Elegí una imagen.")
+            q = s._recorte(d); s._mini = q.ver(aj); r, i = s._muestra(s._mini, int(d.get("lado", 160))); return dict(r, recortada=q.alfa is not None), i
         else:
-            s._armar(d); n = 640; c = camara.vista(0, 0, n, n, n * 2.4 / .245, 2.4, (0, 1.692, .045)); e = s._escena(d); a, I, _, _, m = e.ver(c, n, n, fondo=0., amb=.46, dif=.38, extra=True, luz=(-.3, .45, .85)); b = e.ver(c, n, n, fondo=1., amb=.46, dif=.38, luz=(-.3, .45, .85)); al = 1 - np.clip((b - a).mean(2), 0, 1); s._mini = mini.de_modelo(np.concatenate([np.clip(a / np.maximum(al, .02)[..., None], 0, 1), al[..., None]], -1))
-        im = s._mini; q = np.indices((160, 160)).sum(0) // 10 % 2 * .12 + .38; o = im[..., :3] * im[..., 3:] + q[..., None] * (1 - im[..., 3:]); n = int(d.get("lado", 160)); g = (np.arange(n) + .5) * 160 / n - .5; o = rap(o.astype("f4"), *np.meshgrid(g, g)) if n != 160 else o; return dict(w=n, h=n), (np.clip(o, 0, 1) * 255 + .5).astype("u1").tobytes()
+            if s.r is None: return dict(error="Para sacarla del modelo 3D primero hay que armar la cara.")
+            s._armar(d); n = 640; z = max(float(aj.get("zoom") or 1), .2); c = camara.vista(0, 0, n, n, n * 2.4 / .245 * z, 2.4, (0, 1.692, .045)).recorte(n / 2 - float(aj.get("x") or 0) * n * z, n / 2 - float(aj.get("y") or 0) * n * z, 1., n, n); e = s._escena(d); a, I, _, _, m = e.ver(c, n, n, fondo=0., amb=.46, dif=.38, extra=True, luz=(-.3, .45, .85)); b = e.ver(c, n, n, fondo=1., amb=.46, dif=.38, luz=(-.3, .45, .85)); al = 1 - np.clip((b - a).mean(2), 0, 1); s._mini = mini.de_modelo(np.concatenate([np.clip(a / np.maximum(al, .02)[..., None], 0, 1), al[..., None]], -1), aj)
+        return s._muestra(s._mini, int(d.get("lado", 160)))
+
+    def _muestra(s, im, n):
+        """La miniface sobre cuadraditos, para verla en la ventana."""
+        g = (np.arange(n) + .5) / n; x, y = np.meshgrid(g * im.shape[1] - .5, g * im.shape[0] - .5); p = np.concatenate([im[..., :3] * im[..., 3:], im[..., 3:]], -1); p = rap(p.astype("f4"), x, y); q = (np.arange(n)[None] * 16 // n + np.arange(n)[:, None] * 16 // n) % 2 * .12 + .38; return dict(w=n, h=n), (np.clip(p[..., :3] + q[..., None] * (1 - p[..., 3:]), 0, 1) * 255 + .5).astype("u1").tobytes()
+
+    def _recorte(s, d):
+        """La foto o imagen separada del fondo. Queda guardada para que mover y agrandar sea al instante."""
+        x = next((x for x in s.r["fotos"] if x["archivo"] == d["archivo"]), None) if s.r and d["de"] == "foto" else None; f = x["ruta"] if x else s.p.ruta(*(("fotos",) if d["de"] == "foto" else ()), d["archivo"]); k = (f, os.path.getmtime(f), bool(d.get("espejada")))
+        if getattr(s, "_rec", (None,))[0] != k: im, _, P = s._foto(d["archivo"]) if x else (None, None, None); s._rec = (k, mini.abrir(f, P, im, x["espejada"] if x else k[2]))
+        return s._rec[1]
+
+    def mini_actual(s, d):
+        """La que muestra hoy el juego para ese jugador."""
+        b, de = juego.mini_actual(d["id"])
+        if b is None: return dict(w=0, h=0, de=""), b""
+        r, i = s._muestra(dds.abrir(b), int(d.get("lado", 160))); return dict(r, de=de), i
+
+    def _mini_dds(s, d):
+        r = s.mini(dict(d, de=d.get("mini_de", "modelo"), archivo=d.get("mini_foto"), espejada=d.get("mini_espejada"), ajuste=d.get("mini_ajuste")))
+        if isinstance(r, dict): raise RuntimeError(r["error"])
+        return mini.a_dds(s._mini)
 
     def exportar(s, d, destino=None):
         id_ = str(int(d["id"])); s._base(); s._armar(d); T = s.r["capas"]["T"]; rgb, al = s._piel(d, T); fo = s.fondo[T]; nx, ny, _ = paquete.relieve(s.r["capas"], fo, s.base.paquete.textura("face_nrm")); destino = destino or s.p.ruta("salida", "paquete", id_); return destino, paquete.escribir(destino, id_, s.cab, rgb, al, nx, ny, s.r["capas"], s.p.d.get("sin_barba", True), s._color_pelo(d))
 
     def instalar(s, d):
-        destino, val = s.exportar(d); m = None
-        if d.get("con_mini"):
-            r = s.mini(dict(d, de=d.get("mini_de", "modelo"), archivo=d.get("mini_foto")))
-            if isinstance(r, dict): raise RuntimeError(r["error"])
-            m = mini.a_dds(s._mini)
-        donde = paquete.instalar(destino, d["id"], m); return dict(ok=True, donde=donde, mini=m is not None)
+        """que: todo, cara (no toca la miniface) o mini (no toca la cara)."""
+        if juego.abierto(): raise RuntimeError("El juego está abierto. Cerralo y volvé a instalar.")
+        que = d.get("que", "todo"); m = None if que == "cara" else s._mini_dds(d); c = None if que == "mini" else s.exportar(d)[0]; donde = paquete.instalar(c, d["id"], m); return dict(ok=True, donde=donde, cara=c is not None, mini=m is not None)
 
     def compartir(s, d):
         """Todo lo necesario para instalar esta cara en otra computadora, en un .zip."""
         i = str(int(d.get("id") or 1)); c, _ = s.exportar(dict(d, id=i), s.p.ruta("salida", "compartir", i)); m = None
-        if d.get("con_mini"):
-            r = s.mini(dict(d, de=d.get("mini_de", "modelo"), archivo=d.get("mini_foto"))); m = None if isinstance(r, dict) else mini.a_dds(s._mini)
+        if d.get("que") != "cara": m = s._mini_dds(d)
         a, b = (np.frombuffer(q[1], "u1").reshape(320, 260, 3) for q in (s.vista(dict(w=260, h=320, giro=g, sliders=d.get("sliders"), tirones=d.get("tirones"), zoom=.9)) for g in (0, 50))); compartir.guardar(d["archivo"], c, i, d.get("nombre", ""), m, np.hstack([a, b])); return dict(ok=True)
 
     def instalar_todas(s, d):
@@ -181,8 +197,8 @@ class Motor:
         for c in d["carpetas"]:
             m = Motor()
             try:
-                if not m.abrir(c)["hay"]: raise RuntimeError("hay que armar la cara de nuevo")
-                q = m.p.d; con = q["mini"] != "no"; de = "foto" if q["mini"] == "foto" and any(f["archivo"] == q.get("mini_foto") for f in m.r["fotos"]) else "modelo"; m.instalar(dict(id=q["id"], sliders=q["sliders"], tirones=q["tirones"], con_mini=con, mini_de=de, mini_foto=q.get("mini_foto"))); bien.append(q["nombre"])
+                if not m.abrir(c)["hay"] and m.p.d["instalar"] != "mini": raise RuntimeError("hay que armar la cara de nuevo")
+                q = m.p.d; mi = m.p.miniface(); mi = dict(mi, mini_de="modelo", mini_ajuste={}) if mi["mini_de"] != "modelo" and not mi["mini_foto"] else mi; m.instalar(dict(id=q["id"], sliders=q["sliders"], tirones=q["tirones"], que=q["instalar"], **mi)); bien.append(q["nombre"])
             except Exception as e: mal.append(f"{m.p.d['nombre'] if m.p else os.path.basename(c)}: {e}"); traceback.print_exc()
         return dict(ok=True, bien=bien, mal=mal)
 
@@ -204,7 +220,7 @@ def main():
     m = Motor()
     for linea in sys.stdin:
         try:
-            d = json.loads(linea); o = d.pop("orden"); r = m.abrir(d["carpeta"]) if o == "abrir" else getattr(m, {"vista": "vista", "tirar": "tirar", "mini": "mini", "instalar": "instalar", "guardar_foto": "guardar_foto", "base": "cambiar_base", "ver_base": "ver_base", "parecidos": "parecidos", "opciones": "opciones", "probar_corte": "probar_corte", "similares": "similares", "compartir": "compartir", "instalar_archivo": "instalar_archivo", "instalar_todas": "instalar_todas"}[o])(d)
+            d = json.loads(linea); o = d.pop("orden"); r = m.abrir(d["carpeta"]) if o == "abrir" else getattr(m, {"vista": "vista", "tirar": "tirar", "mini": "mini", "mini_actual": "mini_actual", "instalar": "instalar", "guardar_foto": "guardar_foto", "base": "cambiar_base", "ver_base": "ver_base", "parecidos": "parecidos", "opciones": "opciones", "probar_corte": "probar_corte", "similares": "similares", "compartir": "compartir", "instalar_archivo": "instalar_archivo", "instalar_todas": "instalar_todas"}[o])(d)
         except Exception as e: traceback.print_exc(); r = dict(error=str(e) or repr(e))
         inf, datos = r if isinstance(r, tuple) else (r, b""); inf["bytes"] = len(datos); salida.write(json.dumps(inf, ensure_ascii=False).encode() + b"\n" + datos); salida.flush()
 
