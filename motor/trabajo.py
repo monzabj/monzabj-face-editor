@@ -3,7 +3,7 @@ Va escribiendo lineas JSON con el avance. Para cortarlo: crear el archivo 'parar
 import hashlib, json, multiprocessing as mp, os, pickle, re, shutil, subprocess, sys, time
 os.environ.setdefault("OMP_NUM_THREADS", "2")
 import numpy as np
-from . import ajustes, cabeza, corregir, denso, detector, forma, juego, parecidos, pelo, piel, vuelta
+from . import ajustes, cabeza, corregir, denso, detalle, detector, forma, juego, parecidos, pelo, piel, registro, vuelta
 from .imagen import leer
 from .proyecto import Proyecto
 
@@ -138,8 +138,17 @@ def armar(carpeta):
         m = forma.malla(a); esp = buscar_espejadas(m, F, pool) if len(F) >= 6 else []
         q, A, b, g = forma.enderezar(m)
         for f in F: f["cam"] = f["cam"].transformada(A, 1., b); f["ruta"] = next(x["ruta"] for x in fotos if x["archivo"] == f["archivo"]); f["nitidez"] = next(x["nitidez"] for x in fotos if x["archivo"] == f["archivo"])
-        obs = _alrededor(p, todas, F, q, esf, pool)
-        _pintar(p, base, q, F, T, esp, t0, obs, esf, dict(rapido=0, normal=2, fondo=4, noche=40)[esf], parar, pool)
+        q, F, motor = _motor(p, q, F, parar); obs = _alrededor(p, todas, F, q, esf, pool)
+        _pintar(p, base, q, F, T, esp, t0, obs, motor, esf, dict(rapido=0, normal=2, fondo=4, noche=40)[esf], parar, pool)
+
+
+def _motor(p, q, F, parar):
+    """Si esta instalado el motor de detalle, la cara de adentro la pone el. Si algo falla queda la de siempre."""
+    if not p.d.get("motor", True) or not detalle.instalado(): return q, F, None
+    try: r = detalle.cara(F, q, p.ruta("salida", "motor"), lambda t, x: decir(t, .56 + .07 * x), lambda: os.path.exists(parar))
+    except Exception: import traceback; traceback.print_exc(); r = None
+    if r is None: decir("El motor de detalle no pudo con estas fotos: sigo sin él", .63); return q, F, None
+    return r["p"], corregir.acomodar_camaras(r["p"], F), r
 
 
 def _alrededor(p, todas, F, q, esf, pool):
@@ -208,10 +217,10 @@ def _contraste(x):
     im = leer(x[0], 1600); return denso.preparar(dict(im=im[:, ::-1] if x[1] else im, P=x[2]))
 
 
-def _corregir(p, base, q, F, capas_de, veces, parar, pool):
+def _corregir(p, base, q, F, capas_de, veces, parar, pool, directo=False):
     """Compara la cara pintada con las fotos y corrige. Solo se queda con un cambio si mejora fotos que no usó para calcularlo."""
     fondo = piel.Fondo(base, 1024); F = [dict(f) for f in F]; prueba = F[2::4] if len(F) >= 8 else F; resto = [f for f in F if not any(f is x for x in prueba)] if len(F) >= 8 else F
-    def ver(m, G): c = cabeza.Cabeza(base, m); return c, piel.componer(capas_de(c), fondo)[0]
+    def ver(m, G): c = cabeza.Cabeza(base, m, directo=directo); return c, piel.componer(capas_de(c), fondo)[0]
     c, rgb = ver(q, F); mejor = corregir.error(corregir.medir(c, rgb, prueba, pool.map)); inicio = mejor; fuerza = .8; fallas = 0
     for i in range(veces):
         if os.path.exists(parar) or time.time() > LIMITE: break
@@ -226,19 +235,27 @@ def _corregir(p, base, q, F, capas_de, veces, parar, pool):
 LIMITE = float("inf")
 
 
-def _pintar(p, base, q, F, T, esp, t0, obs, esf, veces, parar, pool):
-    cab = cabeza.Cabeza(base, q); decir("Mirando qué es piel y qué es pelo", .64); sel = piel.elegir(_con_imagen(F))
+def _pintar(p, base, q, F, T, esp, t0, obs, motor, esf, veces, parar, pool):
+    directo = motor is not None; cab = cabeza.Cabeza(base, q, directo=directo); decir("Mirando qué es piel y qué es pelo", .64); sel = piel.elegir(_con_imagen(F))
     usadas = {id(f): f for f in sel.values() if f is not None}
     for f in usadas.values(): z = detector.zonas(f["im"].astype("f4") / 255, f["P"]); f["cara"] = z[..., 3]; f["pelo"] = _color_pelo(f["im"], z)
     lista = list(usadas.values()) + [f for f in F if id(f) not in usadas and "im" in f][:4]; barba = p.d.get("barba", "auto"); antes = despues = None
     if veces:
-        im = {f["archivo"]: f for f in lista}; q, F, antes, despues = _corregir(p, base, q, [{k: v for k, v in f.items() if k not in ("im", "cara", "g")} for f in F], lambda c: piel.capas(base, c, lista, 1024, barba=barba), veces, parar, pool); cab = cabeza.Cabeza(base, q)
+        im = {f["archivo"]: f for f in lista}; q, F, antes, despues = _corregir(p, base, q, [{k: v for k, v in f.items() if k not in ("im", "cara", "g")} for f in F], lambda c: piel.capas(base, c, lista, 1024, barba=barba, limpia=False), veces, parar, pool, directo); cab = cabeza.Cabeza(base, q, directo=directo)
         for f in F:
             if f["archivo"] in im: im[f["archivo"]]["cam"] = f["cam"]
-    capas = piel.capas(base, cab, lista, T, lambda s, x: decir(s, .90 + .06 * x), barba=barba); pelos = [f["pelo"] for f in usadas.values() if f.get("pelo") is not None]
+    rel = registro.relieve(cab, motor["H"], motor["T"]) if directo else None; mover = _cejas(base, cab, F, lista, barba, rel, pool) if veces else (0., 0.)
+    capas = piel.capas(base, cab, lista, T, lambda s, x: decir(s, .90 + .06 * x), barba=barba, motor=rel, mover=mover); pelos = [f["pelo"] for f in usadas.values() if f.get("pelo") is not None]
     capas["pelo"] = np.median(pelos, 0).astype("f4") if pelos else None; obs.update(_buscar_corte(base, cab, obs, esf, pool)); decir("Guardando", .99); fotos = [dict(archivo=f["archivo"], ruta=f["ruta"], espejada=f["espejada"], cam=f["cam"].a_dic(), P=f["P"].astype("f4"), error=f["error"], giro=f["cam"].angulos()[0], nitidez=f["nitidez"]) for f in F]
-    r = dict(version=VERSION, p=q, fotos=fotos, capas=capas, base=base.paquete.carpeta, pelo=np.median(pelos, 0) if pelos else None, espejadas=esp, segundos=time.time() - t0, **obs); a = p.ruta("salida", "resultado.pkl"); pickle.dump(r, open(a + ".tmp", "wb")); os.replace(a + ".tmp", a)
-    err = float(np.median([f["error"] for f in F])); decir("Listo", 1., fin=True, segundos=round(time.time() - t0), fotos=len(F), error=round(err, 2), antes=antes and round(antes, 2), despues=despues and round(despues, 2), espejadas=[e[0] for e in esp], elegidas=capas["elegidas"], vuelta=f"{obs['vuelta']['ubicados']} de {obs['vuelta']['de']} cuadros" if obs.get("vuelta") else None)
+    r = dict(version=VERSION, p=q, fotos=fotos, capas=capas, base=base.paquete.carpeta, pelo=np.median(pelos, 0) if pelos else None, motor=motor and motor["fotos"], espejadas=esp, segundos=time.time() - t0, **obs); a = p.ruta("salida", "resultado.pkl"); pickle.dump(r, open(a + ".tmp", "wb")); os.replace(a + ".tmp", a)
+    err = float(np.median([f["error"] for f in F])); decir("Listo", 1., fin=True, segundos=round(time.time() - t0), fotos=len(F), error=round(err, 2), antes=antes and round(antes, 2), despues=despues and round(despues, 2), motor=motor and motor["fotos"], espejadas=[e[0] for e in esp], elegidas=capas["elegidas"], vuelta=f"{obs['vuelta']['ubicados']} de {obs['vuelta']['de']} cuadros" if obs.get("vuelta") else None)
+
+
+def _cejas(base, cab, F, lista, barba, rel, pool):
+    """Pinta, mira donde cayeron las cejas y las acomoda. Un corrimiento de 1 mm ya cambia la expresion."""
+    decir("Acomodando las cejas", .90); m = (0., 0.); fondo = piel.Fondo(base, 1024); fr = sorted([{k: v for k, v in f.items() if k not in ("im", "cara", "g")} for f in F if abs(f["cam"].angulos()[0]) < 20], key=lambda f: -f["nitidez"])[:6]
+    for _ in range(2 if fr else 0): rgb = piel.componer(piel.capas(base, cab, lista, 1024, barba=barba, motor=rel, mover=m), fondo)[0]; m = corregir.cejas(cab.estadistica, corregir.medir(cab, rgb, fr, pool.map), m)
+    return m
 
 
 def _con_imagen(F):

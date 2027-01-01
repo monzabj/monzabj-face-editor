@@ -72,8 +72,9 @@ class _Boca:
 
 class Cabeza:
     """Resultado: posiciones nuevas de todas las mallas, ojos y huesos."""
-    def __init__(s, base, p, valores=None, tirones=()):
-        """p: malla estadistica (en metros del juego). valores: sliders. tirones: correcciones a mano."""
+    def __init__(s, base, p, valores=None, tirones=(), directo=False):
+        """p: malla estadistica (en metros del juego). valores: sliders. tirones: correcciones a mano. directo: la malla viene del motor
+        de detalle, asi que parpados, boca y costados van tal cual."""
         s.base = b = base; v = dict(valores or {}); vs = b.P; x, y, z = vs.T
         p = sliders.aplicar(p, v); s.estadistica = p; ojos = forma.ojos_de(p); s.ojos = ojos
         d0 = b.pasar(p) - vs
@@ -83,17 +84,21 @@ class Cabeza:
         lado = (x < 0).astype(int); esc = 1 + .7 * (np.linalg.norm(ojos[0] - ojos[1]) / np.linalg.norm(b.ojos[0] - b.ojos[1]) - 1); ancho = 1 + v.get("ojo_ancho", 0) / 100
         rigido = ojos[lado] + (vs - b.ojos[lado]) * [esc * ancho, esc, 1.] - vs; par = escalon(.0035, .0135, b.d_parp); d = d * par[:, None] + rigido * (1 - par)[:, None]
         fijos = b.d_cuero < .0028; d = b.suavizar(d, 2, fijos)
-        nv = s._fuera_ojo(vs + d + s._gesto(vs, v), vs)
+        gesto = s._gesto(vs, v, 0. if directo else .7); nv = s._fuera_ojo(vs + d + gesto, vs)
         # costado: lo que se ensancha tiene que morir antes de la oreja, si no queda un filo que agarra la luz
         la = nv[:, 0] - x; af = (la * np.sign(x) > 0) & (abs(x) > .040); nv[:, 0] = np.where(af, x + la * (.22 + .78 * escalon(.072, .118, z)), nv[:, 0])
+        if directo:
+            k = np.maximum.reduce([(1 - escalon(.014, .026, b.d_parp)) * escalon(.06, .09, z), (1 - escalon(.035, .055, abs(x))) * escalon(1.606, 1.616, y) * (1 - escalon(1.648, 1.656, y)) * escalon(.06, .09, z), escalon(.040, .072, z) * (1 - escalon(1.700, 1.715, y)) * escalon(.022, .040, abs(x))])[:, None]
+            nv = s._fuera_ojo(nv * (1 - k) + (vs + d0 * m[:, None] + gesto) * k, vs)
         nv = nv + sliders.orejas(b.canon, vs, v) * (1 - np.exp(-(b.d_cuero / .004) ** 2))[:, None]
         nv = nv + sliders.tirones(nv, b.canon, tirones) * (escalon(.0028, .012, b.d_cuero) * escalon(.0005, .003, np.maximum(b.d_parp, 0) + (z < .12)))[:, None]
         nv[:, 2] += s._tapar_boca(vs, nv)
-        s.mov = nv - vs; s.mov[fijos] = 0; s.P = vs + s.mov; s._d = d; s.valores = v
+        s.mov = nv - vs; n = np.bincount(b.sold, minlength=len(vs)); s.mov = np.stack([np.bincount(b.sold, s.mov[:, k], len(vs)) for k in range(3)], 1)[b.sold] / n[b.sold][:, None]      # los puntos que se tocan se mueven juntos: si no, se abre una rendija
+        s.mov[fijos] = 0; s.P = vs + s.mov; s._d = d; s.valores = v
 
-    def _gesto(s, v0, v):
+    def _gesto(s, v0, v, cierre=.7):
         """Apertura de parpados y cejas, en mm."""
-        o = np.zeros_like(v0); sup, inf, ceja = v.get("parpado_sup", 0.) + .7, v.get("parpado_inf", 0.), v.get("ceja_baja", 0.)
+        o = np.zeros_like(v0); sup, inf, ceja = v.get("parpado_sup", 0.) + cierre, v.get("parpado_inf", 0.), v.get("ceja_baja", 0.)
         for c in s.base.ojos:
             r = v0 - c; ax = np.clip(1 - (r[:, 0] / .0145) ** 2, 0, 1); k = ax * escalon(-.004, .004, r[:, 2]); f = np.sqrt(ax + 1e-9); mismo = np.sign(v0[:, 0]) == np.sign(c[0])
             o[:, 1] -= sup * 1e-3 * k * np.exp(-np.clip(np.abs(r[:, 1] - .0049 * f) - .0006, 0, None) ** 2 / (2 * .0032 ** 2))

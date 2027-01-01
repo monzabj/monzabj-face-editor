@@ -27,6 +27,14 @@ def medir(cab, rgb, fotos, mapa=map, pelo=None):
     return out
 
 
+def cejas(p, res, antes=(0., 0.)):
+    """Cuanto hay que bajar y girar las cejas pintadas para que caigan donde estan en las fotos (ver luz.cejas)."""
+    ce = np.array([[107, 66, 105, 63, 70, 55, 65, 52, 53, 46], [336, 296, 334, 293, 300, 285, 295, 282, 283, 276]]); r = [q for q, c in res if c > 5]
+    if not r: return antes
+    dy = np.median([q[:, 1] for q in r], 0)[ce].mean(0); t, b, _ = forma.puntos_en_malla(0.); u = abs((p[F[t]] * b[..., None]).sum(1)[ce][..., 0]).mean(0) * 1e3 - 30; A = np.stack([np.ones(10), u], 1); a, g = np.linalg.solve(A.T @ A + np.diag([.3, 80.]), A.T @ dy)
+    return float(np.clip(antes[0] + a, -4, 4)), float(np.clip(antes[1] + g, -.14, .14))
+
+
 def error(res, fotos=None):
     """Resumen en mm: mediana de los puntos que no son frente ni contorno."""
     k = np.ones(478, bool); k[CONTORNO] = False; k[FRENTE] = False; k[IRIS] = False; return float(np.mean([np.median(np.linalg.norm(r[k], axis=1)) for r, c in res if c > 5]))

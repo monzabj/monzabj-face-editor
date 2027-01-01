@@ -1,10 +1,10 @@
 """Pinta la piel desde las fotos.
 
-De cada foto se usa solo el detalle (cuanto se aparta cada punto del tono de alrededor), no la luz: asi no quedan
+De cada foto se usa cuanto se aparta cada punto del tono de la piel, sin la luz (ver luz.py): asi no quedan
 sombras de la habitacion pegadas. Las zonas (ojos, cejas, boca...) se ubican por la coordenada de textura, que en
 PES es la misma para todas las caras; por eso sirven para cualquiera."""
 import numpy as np
-from . import detector, forma, pes, rapido
+from . import detector, forma, luz, pes, rapido
 from .imagen import borroso, borroso_mascara as bm_, brillo, escalon as esc
 
 T0 = 2048
@@ -97,8 +97,8 @@ def _barba(li, S, v, n, lados):
     D = np.clip((.92 - L) / .22, 0, 1) * zona * arriba; return r, D.astype("f4"), zona, firme
 
 
-def capas(base, cab, fotos, T=T0, aviso=lambda t, x: None, barba="auto"):
-    """Todo lo que no depende de los sliders de piel."""
+def capas(base, cab, fotos, T=T0, aviso=lambda t, x: None, barba="auto", limpia=True, motor=None, mover=(0., 0.)):
+    """Todo lo que no depende de los sliders de piel. limpia: separar piel y luz con todas las fotos (mas lento). motor: relieve del motor de detalle."""
     li = Lienzo(T); g, gm = li.g, li.gm; x, y, z, ax, hit = li.x, li.y, li.z, li.ax, li.hit; sel = elegir(fotos); pr = {}
     for i, (k, f) in enumerate(sel.items()):
         if f is None: pr[k] = None; continue
@@ -143,7 +143,25 @@ def capas(base, cab, fotos, T=T0, aviso=lambda t, x: None, barba="auto"):
         for b in bs:
             if b is not None: num += b[3]; den += b[2]
         z_ = hit & (y > 1.565) & (y < 1.692) & (z > .0) & ~li.labio_fino; ba = np.clip(g(num, 15) / (g(den, 15) + .05), 0, 1) * esc(1.574, 1.592, y + .10 * np.clip(z - .11, 0, .05)) * (1 - esc(1.672, 1.690, y)) * esc(.018, .050, z) * li.g(li.mentoniana, 5) * z_; q = [b[0][b[3] > .7] for b in bs if b is not None and (b[3] > .7).any()]; color_barba = np.clip(np.median(np.vstack(q), 0), .08, .9) if q else color_barba      # hasta el filo de la mandibula, no el cuello
-    return dict(T=T, barba=ba.astype("f4"), color_barba=np.asarray(color_barba, "f4"), cant_barba=cant, rel=rel.astype("f4"), W=tot.astype("f4"), clara=clara, med=med, vol=vol.astype("f4"), agujeros=ag.astype("f4"), ceja_a=ceja_a.astype("f4"), elegidas={k: f and f.get("archivo") for k, f in sel.items()})
+    c = dict(T=T, barba=ba.astype("f4"), color_barba=np.asarray(color_barba, "f4"), cant_barba=cant, rel=rel.astype("f4"), W=tot.astype("f4"), clara=clara, med=med, vol=vol.astype("f4"), agujeros=ag.astype("f4"), ceja_a=ceja_a.astype("f4"), elegidas={k: f and f.get("archivo") for k, f in sel.items()})
+    if motor is not None: c["motor"] = motor
+    if limpia: _limpiar(c, li, cab, sel, pr, fotos, motor, mover, aviso)
+    return c
+
+
+def _limpiar(c, li, cab, sel, pr, fotos, motor, mover, aviso):
+    """Cambia la piel por la que coincide entre todas las fotos."""
+    barba = c["barba"].max() > .05
+    nombre = {id(f): k for k, f in sel.items() if f is not None}; vistas = {nombre[id(sel[k])]: pr[k][:3] for k in sel if sel[k] is not None}; n = lambda k: nombre.get(id(sel[k])) if sel[k] is not None else None
+    for i, f in enumerate([f for f in fotos if id(f) not in nombre and "im" in f and abs(f["cam"].angulos()[0]) < 50][:max(0, 7 - len(vistas))]): vistas[f"otra{i}"] = proyectar(li, cab, f)[:3]
+    t = max(li.T // 2, 512); motor = motor and {k: _a(v[..., None], t)[..., 0] for k, v in motor.items()}; r = luz.piel(li, cab, vistas, n("principal"), n("frente"), [k for k in (n("lado_a"), n("lado_b")) if k], mover, motor, Lienzo(t), _a, barba, lambda x: aviso("Sacándole la luz a las fotos", .85 + .13 * x))
+    if r is None: return
+    d = _bordes(li, cab); pl, alto = luz._pliegue(li, d, r["rel"], r["W"]); c.update(rel=r["rel"], W=r["W"], vol=np.ones_like(c["vol"]), ceja_a=r["ceja"], pliegue=(pl, alto), limpia=True, usadas=len(r["usadas"]))
+
+
+def _bordes(li, cab):
+    """Distancia al borde del parpado, en mm, para cada punto de la textura."""
+    b = cab.base; d = pes.distancia(b.P, b.parpado) * 1e3; return li.mapa(b.U, b.F, np.c_[d, d].astype("f4"))[0][..., 0]
 
 
 PELO_REF, PELO_FOTO = .110, .098      # brillo de la textura de pelo que quedaba bien en el juego para un pelo que en la foto media .098
@@ -179,15 +197,18 @@ def componer(c, fondo, v=None):
     # la luz de la foto tiñe la piel: se le cree solo en parte
     lum = (c["clara"] / CLARA_REF) ** .55; q = c["med"] / brillo(c["med"]) / FOTO_REF; color = COLOR_REF * np.clip(q, .75, 1.3) ** .35; color = color * (1 + k("calidez") * np.array([.5, 0, -.8], "f4")); color = color / brillo(color) * brillo(COLOR_REF)
     tono = np.clip(TONO_REF * lum * (1 + 1.6 * k("tono")), .05, .85) * color; piel_ = tono * c["vol"]; rel = c["rel"].copy(); W = c["W"][..., None]
+    lp = c.get("limpia")
     # contorno de ojos: la foto lo exagera por la luz de arriba
-    ez = g(li.ojo & ~(li.ceja & (y > 1.7085)), 7)[..., None]; pest = np.clip((.42 - brillo(rel)) / .15, 0, 1)[..., None]; os_ = np.where(rel < 1, 1 - (1 - rel) * np.clip(.52 + .9 * k("ojeras"), 0, 1.4), rel); rel = rel * (1 - ez * (1 - pest)) + os_ * ez * (1 - pest)
+    ez = g(li.ojo & ~(li.ceja & (y > 1.7085)), 7)[..., None]; pest = np.clip((.42 - brillo(rel)) / .15, 0, 1)[..., None]; os_ = np.where(rel < 1, 1 - (1 - rel) * np.clip((.78 if lp else .52) + .9 * k("ojeras"), 0, 1.4), rel); rel = rel * (1 - ez * (1 - pest)) + os_ * ez * (1 - pest)
     rel = np.where(rel > 1.04, 1.04 + (rel - 1.04) * .12, rel); rel = np.clip(1 + (rel - 1) * (1 + .9 * k("marcado")), .02, 1.3)      # sin brillos de la foto
-    cj = np.clip((.80 - brillo(rel)) / .35, 0, 1) * li.ceja * (y > 1.705); rel = rel * (1 - np.clip(.27 + .5 * k("cejas"), 0, .8) * g(cj, 1.5))[..., None]
+    cj = np.clip((.80 - brillo(rel)) / .35, 0, 1) * li.ceja * (y > 1.705); rel = rel * (1 - np.clip((.05 if lp else .27) + .5 * k("cejas"), -.5, .8) * g(cj, 1.5))[..., None]
     entre = (1 - esc(.0065, .0105, ax)) * esc(1.7035, 1.7085, y) * (z > .12) * hit; rel = 1 + (rel - 1) * (1 - .88 * g(entre, 3))[..., None]      # sin arrugas de ceño
-    punta = li.ceja * (y > 1.7045) * esc(.031, .041, ax) * (1 - esc(.056, .062, ax)); rel = rel * (1 - .19 * g(punta * np.clip((.93 - brillo(rel)) / .10, 0, 1), 2))[..., None]
+    punta = li.ceja * (y > 1.7045) * esc(.031, .041, ax) * (1 - esc(.056, .062, ax)); rel = rel * (1 - (0 if lp else .19) * g(punta * np.clip((.93 - brillo(rel)) / .10, 0, 1), 2))[..., None]
     b2 = piel_ * (fondo.grano * fondo.lim + (1 + (fondo.ruido - 1) * .6) * (1 - fondo.lim)); o = li.oreja[..., None]; eb = np.clip(fondo.rgb / np.maximum(fondo.med, .03), .25, 1.35) * tono; b2 = b2 * (1 - o) + (.6 * eb + .4 * piel_ * (brillo(eb) / np.maximum(brillo(piel_), .05))[..., None]) * o
     qb = c["barba"][..., None]; pelitos = np.clip(1 + (fondo.ruido - 1) * 3.5, .7, 1.3); b2 = b2 * (1 - qb) + piel_ * (c["color_barba"] * .5 + .5 * brillo(c["color_barba"])) * pelitos * qb
-    out = b2 * (1 - W) + piel_ * rel * W; a = c["agujeros"][..., None]; out = out * (1 - a) + np.array([.79, .43, .35], "f4") * brillo(tono) * a
+    out = b2 * (1 - W) + piel_ * rel * W; a = c["agujeros"]
+    if c.get("limpia"): a = a * np.clip(g(li.agujero & (brillo(fondo.rgb) < .66 * brillo(fondo.med)), 5) * 2.2, 0, 1)      # solo donde de verdad hay agujero: en el juego caen siempre en el mismo lugar de la textura
+    a = a[..., None]; out = out * (1 - a) + np.array([.79, .43, .35], "f4") * brillo(tono) * a
     # labios: el dibujo sale de la foto; el rosa se empareja, porque en muchas fotos salen lavados
     lab = np.clip(g(li.labio_fino, 4) * 1.15, 0, 1)[..., None]; L = brillo(out)[..., None]; piel_c = tono / brillo(tono); m = (li.labio_fino & (L[..., 0] > .35 * brillo(tono)))
     if m.sum() > 200:
@@ -202,9 +223,12 @@ def componer(c, fondo, v=None):
     D2 = ((base.hP[:, None] - base.hP[base.hborde][util][None]) ** 2).sum(2) + 1e-6; pw = 1 / D2 ** 1.5; hc = (pw @ c_[D][util]) / pw.sum(1, keepdims=True); sk, hs = li.mapa(base.hU, base.hF, hc.astype("f4")); sk = np.where(hs[..., None], sk, gm(sk, hs, 8)); al = np.clip(fondo.alfa, 0, 1)[..., None]; cu = sk * fondo.ruido * (1 - al) + rapado * al
     out = np.where(((~hit) & (g(hs, 6) > .02))[..., None], cu, np.where(hit[..., None], out, np.where((g(hit, 2) > .02)[..., None], gm(out, hit, 4), cu)))
     # cejas de un color parejo; la punta va pintada, sin transparencia (brillaba gris)
-    L = brillo(out)[..., None]; bm = g(np.clip((.88 - brillo(rel)) / .22, 0, 1) * li.ceja * (y > 1.7052) * c["W"], 3)[..., None]; out = out * (1 - bm) + L * np.array([1.30, .96, .76], "f4") * .98 * bm
+    L = brillo(out)[..., None]; bm = g(np.clip((.88 - brillo(rel)) / .22, 0, 1) * li.ceja * (y > 1.7052) * c["W"], 3)[..., None]; pc = np.array([1.30, .96, .76], "f4") * .98; pc = .5 * pc + .5 * out / np.maximum(L, .02) if lp else pc; out = out * (1 - bm) + L * pc * bm
     # linea de pestañas
     d, lx, ly = fondo.parp[..., 0] * 1000, fondo.parp[..., 1] * np.sign(x), fondo.parp[..., 2]; zona = hit & (z > .12) & (abs(lx) < .024) & (abs(ly) < .014); arr = esc(-.0012, .0012, ly - (.0002 - .10 * lx)); fin = 1 - esc(.0165, .0205, lx); den = esc(-.0165, -.0095, lx); kp = np.clip(1 + 1.2 * k("pestanas"), 0, 2.2)
+    if lp:      # lo que dobla hacia adentro del ojo la foto no lo ve, o trae un pedazo de ojo; y la linea que hace el parpado al doblarse
+        fi = g(np.clip(1 - esc(.5, 1.1, d), 0, 1) * zona, 1.2)[..., None]; out = out * (1 - fi) + tono * (np.array([.80, .69, .67], "f4") * (1 - arr[..., None]) + np.array([.42, .34, .34], "f4") * arr[..., None]) * fi
+        f_, a_ = c.get("pliegue", (0., 3.2)); f_ = np.clip(f_ + k("pliegue"), 0, 1.5); cu_ = np.clip((lx + .0165) / .033, 0, 1); al_ = a_ * (.75 + .45 * np.sin(np.pi * np.clip(cu_ * .85 + .05, 0, 1))); pg = np.exp(-((d - al_) / .5) ** 2) * zona * (ly > .0005) * (.45 + .55 * esc(0, .35, cu_)) * (1 - .6 * esc(.9, 1., cu_)); out = out * (1 - .9 * f_ * g(pg, 1.)[..., None] * np.array([.40, .50, .52], "f4"))
     ln = np.exp(-(d / 1.55) ** 2) * zona * (arr * (.35 + .65 * den) + (1 - arr) * .42 * (.4 + .6 * esc(-.006, .008, lx))) * fin * kp; di = np.exp(-(d / 3.6) ** 2) * zona * (arr * .20 + (1 - arr) * .10) * kp; ln, di = np.clip(g(ln, 1.6), 0, 1)[..., None], g(di, 4)[..., None]
     out = out * (1 - np.clip(di * np.array([.75, 1., 1.05], "f4"), 0, 1)); out = out * (1 - ln) + np.array([.115, .072, .058], "f4") * ln
     mx = hit & (y > 1.60) & ~((ax < .034) & (y < 1.650) & (y > 1.612) & (z > .13)); out[..., 1] = np.where(mx, np.minimum(out[..., 1], out[..., 0] * .86), out[..., 1]); out[..., 2] = np.where(mx, np.minimum(out[..., 2], out[..., 0] * .78), out[..., 2])

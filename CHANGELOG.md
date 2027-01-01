@@ -1,5 +1,14 @@
 # Cambios
 
+## 1.2.0
+
+- **Las caras se parecen mucho más.** La app ahora calcula de dónde venía la luz en cada foto y se la saca: lo que coincide entre todas las fotos es piel, lo que cambia es sombra o brillo. Ya no quedan manchas ni brillos pegados.
+- **Motor de detalle (opcional).** Una casilla nueva en “Armar la cara”. Arma ojos, nariz, boca y mejillas en 3D con [HRN](https://github.com/youngLBW/HRN), y la app lo une con la cabeza del juego. Se baja una sola vez (1 GB), suma un minuto o dos y no hace falta placa de video. Solo para uso personal: ver [NOTICE.md](NOTICE.md).
+- **Cejas del grosor y el color de las fotos.** Antes salían más gruesas y oscuras.
+- **La barba sale como en las fotos**: bigote entero, sin cortes ni manchas en el cachete.
+- **Párpado con su pliegue**, si en las fotos se ve.
+- **Arreglada una medialuna que quedaba marcada debajo de un ojo** en todas las caras, y una rayita negra que a veces aparecía en el mismo lugar. **Conviene volver a armar e instalar las que ya tengas.**
+
 ## 1.1.0
 
 - **Reconoce mucho mejor la textura del pelo.** Distingue lacio, ondulado y con rulos, que antes confundía.

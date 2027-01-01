@@ -3,7 +3,7 @@ import os, struct, sys, tempfile
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); os.environ["MFE_DATOS"] = tempfile.mkdtemp(prefix="mfe-"); sys.path.insert(0, RAIZ)
 import numpy as np
 import actualizar
-from motor import ajustes, camara, compartir, dds, forma, imagen, juego, proyecto, rapido, textura
+from motor import ajustes, camara, compartir, dds, detalle, forma, imagen, juego, luz, pes, piel, proyecto, rapido, registro, textura
 
 r = np.random.default_rng(0); fallas = 0
 
@@ -41,9 +41,17 @@ p = proyecto.Proyecto.crear("Prueba"); ver("persona nueva con su version", p.d["
 # textura del pelo: lo mismo con otra luz queda cerca; rayas y manchas, lejos
 Y, X = np.mgrid[:120, :120]; m = np.ones((120, 120), bool); rayas = (.4 + .2 * np.sin(X * 1.1 + np.sin(Y / 30))).astype("f4"); man = imagen.borroso(r.random((120, 120)).astype("f4"), 2.5); man = .4 + (man - man.mean()) * 2; f = textura.rasgo
 ver("textura del pelo", textura.distancia(f(rayas, m), f(rayas * .6 + .02 * X.astype("f4") / 120, m)) < .5 * textura.distancia(f(rayas, m), f(man.astype("f4"), m)))
+# sacarle la luz a una foto: una piel pareja con un lunar, iluminada de costado, tiene que volver pareja y con su lunar
+li = piel.Lienzo(512); nn = luz._un(li.mapa(forma.UV, forma.F, pes.normales(forma.MU, forma.F, forma.SOLD).astype("f4"))[0].astype(float)); Y = luz._armonicos(nn); pz = np.array([.45, .28, .20]); X = np.zeros((9, 3)); X[0], X[1], X[2], X[3] = .55 * pz, .30 * pz, .12 * pz, .35 * pz
+lunar = np.exp(-(((li.x - .040) / .0016) ** 2 + ((li.y - 1.670) / .0016) ** 2)) * (li.z > .05); C = (np.clip(Y @ X, .02, 1) * (1 - .6 * lunar[..., None])) ** (1 / 2.2); cara = li.hit & (li.y > 1.60) & (li.y < 1.74) & (li.ax < .06) & (li.z > .05); al = luz._sacar_luz(li, Y, C.astype("f4"), li.hit, np.ones_like(li.x), cara, li.ojo | li.ceja | li.labio | li.agujero)[0]; z = cara & (lunar < .01) & ~li.ojo & ~li.ceja & ~li.labio & ~li.agujero; L0, L = imagen.brillo(C.astype("f4")), imagen.brillo(al)
+ver("sacar la luz deja la piel pareja", L[z].std() / L[z].mean() < .25 * L0[z].std() / L0[z].mean(), f"{L0[z].std() / L0[z].mean():.3f} -> {L[z].std() / L[z].mean():.3f}"); ver("sacar la luz no borra lunares", L[lunar > .9].mean() < .85 * np.median(L[z]))
+# unir con el motor de detalle: el punto mas cercano de una esfera esta en la misma direccion
+t = np.linspace(.02, np.pi - .02, 40); u = np.linspace(0, 2 * np.pi, 80, endpoint=False); V = np.stack([np.outer(np.sin(t), np.cos(u)), np.outer(np.cos(t), np.ones(80)), np.outer(np.sin(t), np.sin(u))], -1).reshape(-1, 3) * .1; T = np.array([q for i in range(39) for j in range(80) for a, b, c, d in [(i * 80 + j, i * 80 + (j + 1) % 80, (i + 1) * 80 + j, (i + 1) * 80 + (j + 1) % 80)] for q in ((a, b, c), (b, d, c))]); Q = r.normal(size=(200, 3)); Q = Q[abs(Q[:, 1]) < .95 * np.linalg.norm(Q, axis=1)]; Q = Q / np.linalg.norm(Q, axis=1, keepdims=True) * .105; o, _, d = registro._cercano(Q, V, T)
+ver("punto mas cercano de una superficie", abs(d - .005).max() < .0006 and abs(o - Q / 1.05).max() < .002, f"{d.min() * 1e3:.2f} a {d.max() * 1e3:.2f} mm")
+l = detalle._lista(); q = open(os.path.join(RAIZ, "detalle", "requisitos.txt")).read(); ver("lista del motor de detalle", len(l) > 20 and all(len(x) == 4 and len(x[0]) == 64 and x[3].startswith("https://") and ".." not in x[2] and not x[2].startswith("/") for x in l) and all("--hash=sha256:" in b for b in q.split("\n\n")[0].replace("\\\n", " ").splitlines() if b.strip() and not b.startswith("#"))); ver("sin bajarlo, el motor de detalle no esta", not detalle.instalado())
 # un comentario puesto en el medio de una linea se come lo que sigue
 import glob, re, tokenize
-mal = [f"{os.path.basename(f)}:{t.start[0]}" for f in glob.glob(os.path.join(RAIZ, "*.py")) + glob.glob(os.path.join(RAIZ, "motor", "*.py")) for t in tokenize.generate_tokens(open(f, encoding="utf8").readline) if t.type == tokenize.COMMENT and re.search(r"; *(return\b|[A-Za-z_][\w.]*(\[[^\]]*\])? *([-+*/]?=|\()[^=])", t.string)]
+mal = [f"{os.path.basename(f)}:{t.start[0]}" for f in glob.glob(os.path.join(RAIZ, "*.py")) + glob.glob(os.path.join(RAIZ, "motor", "*.py")) + glob.glob(os.path.join(RAIZ, "detalle", "*.py")) for t in tokenize.generate_tokens(open(f, encoding="utf8").readline) if t.type == tokenize.COMMENT and re.search(r"; *(return\b|[A-Za-z_][\w.]*(\[[^\]]*\])? *([-+*/]?=|\()[^=])", t.string)]
 ver("nada de codigo adentro de comentarios", not mal, " ".join(mal))
 # versiones
 ver("comparar versiones", actualizar._numeros("1.10.0") > actualizar._numeros("1.9.3") and not actualizar._numeros("1.0") > actualizar._numeros("1.0"))

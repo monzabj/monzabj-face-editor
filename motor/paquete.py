@@ -35,8 +35,18 @@ def relieve(capas, fondo, original):
     alt = (np.clip(L - g(L, 2.2), -.06, .06) * 2.6 * (1 + .8 * (1 - nocej)) + np.clip(g(L, 1.6) - g(L, 7), -.08, .08) * 3.4 * nocej + np.clip(g(L, 4) - g(L, 18), -.06, .06) * 3 * nocej) * np.clip(W, 0, 1); alt *= 1 - .9 * np.clip(g((ax < .0105) & (y > 1.704) & (y < 1.738) & (z > .12), 4), 0, 1)
     po = np.random.default_rng(7).standard_normal((T, T)).astype("f4"); po = g(po, 1.) - g(po, 2.4); po /= po.std(); po = np.where(po < -.6, po * 1.5, po * .6); boca = np.clip(g(li.labio, 3), 0, 1); hit = li.hit.astype("f4"); alfa = _a(fondo.alfa, T)
     zona = hit * (1 - np.clip(alfa * 2, 0, 1)) * (1 - li.oreja); nar = np.exp(-((ax / .022) ** 2 + ((y - 1.668) / .018) ** 2)) * (z > .13); mej = np.exp(-(((ax - .040) / .020) ** 2 + ((y - 1.665) / .020) ** 2)) * (z > .10); fre = np.exp(-(((y - 1.735) / .014) ** 2)) * (z > .10); alt += po * .035 * zona * (.55 + .9 * nar + .55 * mej + .45 * fre) * (1 - .8 * boca)
-    gy, gx = np.gradient(alt); mx, my = -gx * 1.35, -gy * 1.35 * signo; hx, hy = nx - g(nx, 5), ny - g(ny, 5); cons = np.clip(g(np.maximum(li.oreja, 1 - hit), 3), 0, 1); fx = hx * .45 * (1 - cons) * (1 - W) + nx * cons; fy = hy * .45 * (1 - cons) * (1 - W) + ny * cons; fx, fy = fx * (1 - boca) + hx * boca, fy * (1 - boca) + hy * boca
+    gy, gx = np.gradient(alt); mx, my = -gx * 1.35, -gy * 1.35 * signo; mo = capas.get("motor")
+    if mo is not None: mx, my = mx + _a(mo["nx"] * mo["W"], T), my + _a(mo["ny"] * mo["W"], T) * signo
+    hx, hy = nx - g(nx, 5), ny - g(ny, 5); cons = np.clip(g(np.maximum(li.oreja, 1 - hit), 3), 0, 1); fx = hx * .45 * (1 - cons) * (1 - W) + nx * cons; fy = hy * .45 * (1 - cons) * (1 - W) + ny * cons; fx, fy = fx * (1 - boca) + hx * boca, fy * (1 - boca) + hy * boca
     X, Y = np.clip(mx * (1 - cons) + fx, -.75, .75), np.clip(my * (1 - cons) + fy, -.75, .75); return X, Y, np.stack([X, Y * signo, np.sqrt(np.clip(1 - X * X - Y * Y, .05, 1))], -1).astype("f4")
+
+
+def _normales_soldadas(blob, base, P):
+    """La piel viene en dos mallas que se tocan alrededor de un ojo: la luz se calcula con las dos juntas. Por separado queda una medialuna marcada debajo del ojo."""
+    M = N.Modelo(bytes(blob)); n = pes.normales(np.asarray(P, float), base.F, base.sold); n = n if n[np.asarray(P)[:, 2].argmax(), 2] > 0 else -n; ok = np.linalg.norm(n, axis=1) > .5
+    for i, o, c in base.tramos:
+        f = pes.campo(blob, M, i); v = f[:, :3].astype(float); L = np.linalg.norm(v, axis=1, keepdims=True); k = ok[o:o + c]; f[k, :3] = (n[o:o + c] * np.where(L > .1, L, 1))[k]
+    del f
 
 
 def _normales_borde(blob, base):
@@ -57,7 +67,7 @@ def _escribible(c):
 def escribir(destino, id_, cabeza, rgb, alfa, nx, ny, capas, sin_barba=False, pelo=None):
     """Genera la carpeta completa de la cara en 'destino' para el jugador id_."""
     b = cabeza.base; p = b.paquete; T = Path(destino); id_ = str(id_); shutil.rmtree(T, ignore_errors=True); shutil.copytree(p.carpeta, T); _escribible(T)
-    archivo = T / pes.WIN; orig = archivo.read_bytes(); a = N.abrir_fpk(orig); blob = bytearray(p.cara.editado(id_, cabeza.mallas())); _normales_borde(blob, b); a.entries["face_high.fmdl"] = bytes(blob)
+    archivo = T / pes.WIN; orig = archivo.read_bytes(); a = N.abrir_fpk(orig); blob = bytearray(p.cara.editado(id_, cabeza.mallas())); _normales_soldadas(blob, b, cabeza.P); _normales_borde(blob, b); a.entries["face_high.fmdl"] = bytes(blob)
     pos = [q.copy() for q in p.pelo.positions]
     if sin_barba:
         for i, m in enumerate(p.pelo.meshes):      # chivita y bigote van en el modelo del pelo

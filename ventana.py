@@ -7,7 +7,7 @@ from tkinter import filedialog, messagebox, ttk
 
 RAIZ = os.path.dirname(os.path.abspath(__file__)); os.chdir(RAIZ); sys.path.insert(0, RAIZ)
 import actualizar
-from dialogos import PARTES, Asistente, Ayuda, ElegirBase, ElegirCorte, InstalarArchivo, elegir, imagen, preguntar, rueda
+from dialogos import PARTES, Asistente, Ayuda, BajarMotor, ElegirBase, ElegirCorte, InstalarArchivo, elegir, imagen, preguntar, rueda
 from motor import ajustes, juego
 from motor.jugadores import Lista, armar_indice
 from motor.proyecto import FOTOS, VIDEOS, Proyecto
@@ -144,6 +144,7 @@ class App(tk.Tk):
             r = ttk.Frame(a); r.pack(fill="x"); w = ttk.Radiobutton(r, text=n, value=v, variable=s.esfuerzo, command=s.guardar_opciones); w.pack(side="left"); Ayuda(w, h)
             if v == "noche": s.hasta = ttk.Spinbox(r, values=[f"{i:02d}:{j:02d}" for i in range(24) for j in (0, 30)], width=6, wrap=True, command=s.guardar_opciones); s.hasta.pack(side="left"); s.hasta.bind("<FocusOut>", lambda e: s.guardar_opciones())
         r = ttk.Frame(a); r.pack(fill="x", pady=(6, 0)); ttk.Label(r, text="Barba:").pack(side="left"); s.barba = ttk.Combobox(r, values=["Detectar sola", "Sí", "No"], state="readonly", width=12); s.barba.pack(side="left", padx=4); s.barba.bind("<<ComboboxSelected>>", lambda e: s.guardar_opciones())
+        s.con_motor = tk.BooleanVar(); w = ttk.Checkbutton(r, text="Motor de detalle", variable=s.con_motor, command=s.cambio_motor); w.pack(side="left", padx=(4, 0)); Ayuda(w, "Un programa aparte que arma la cara de adentro en 3D a partir de las fotos. Se parece mucho más. Suma un minuto o dos y se baja una sola vez (1 GB).")
         r = ttk.Frame(a); r.pack(fill="x", pady=(6, 0)); s.b_armar = ttk.Button(r, text="Armar cara", command=s.armar); s.b_armar.pack(side="left"); s.b_parar = ttk.Button(r, text="Parar", command=s.parar, state="disabled"); s.b_parar.pack(side="left", padx=4); Ayuda(s.b_parar, "Termina con lo mejor que tenga hasta ahora."); s.barra = ttk.Progressbar(a, maximum=1.); s.barra.pack(fill="x", pady=(6, 0)); s.l_avance = ttk.Label(a, text="", wraplength=280); s.l_avance.pack(fill="x")
         a = ttk.LabelFrame(c, text="Pelo", padding=6); r = ttk.Frame(a); r.pack(fill="x"); w = ttk.Label(r, text="Cabeza de:"); w.pack(side="left"); Ayuda(w, "El cráneo, las orejas y el cuello salen de un jugador del juego."); s.l_base = ttk.Label(r, text="", width=16); s.l_base.pack(side="left", padx=4); ttk.Button(r, text="Elegir...", command=s.elegir_base).pack(side="right")
         s.pelo_modo = tk.StringVar(value="base"); ttk.Radiobutton(a, text="Con el corte de ese jugador", value="base", variable=s.pelo_modo, command=s.cambio_pelo).pack(anchor="w", pady=(4, 0)); w = ttk.Radiobutton(a, text="Corte armado por partes:", value="partes", variable=s.pelo_modo, command=s.cambio_pelo); w.pack(anchor="w"); Ayuda(w, "Cada parte sale de un jugador distinto. Lo de arriba cae encima de los costados para que no se note la unión.")
@@ -215,7 +216,7 @@ class App(tk.Tk):
         s.guardar(); s.p = Proyecto(carpeta); s.deshacer_, s.rehacer_ = [], []; d = s.p.d; s.cargando = True
         s.sugeridos = {}; s.fleq = {}; [w.config(values=[]) for w in s.partes.values()]
         if carpeta in s.rutas: s.persona.current(s.rutas.index(carpeta))
-        s.esfuerzo.set(d["esfuerzo"]); s.hasta.set(d["hasta"]); s.barba.current({"auto": 0, "si": 1, "no": 2}[d.get("barba", "auto")]); s.sin_barba.set(d["sin_barba"]); s.mini.set(d["mini"]); s.buscar.set(""); s.poner_sliders(d["sliders"]); s.cargando = False; s.mostrar_versiones(); s.mostrar_base(); s.mostrar_jugador(); s.llenar_tabla(); s.l_avance.config(text=""); s.barra["value"] = 0; s.linea = None; s.pedir_abrir()
+        s.esfuerzo.set(d["esfuerzo"]); s.hasta.set(d["hasta"]); s.barba.current({"auto": 0, "si": 1, "no": 2}[d.get("barba", "auto")]); s.sin_barba.set(d["sin_barba"]); s.con_motor.set(d.get("motor", True) and s.motor_puesto()); s.mini.set(d["mini"]); s.buscar.set(""); s.poner_sliders(d["sliders"]); s.cargando = False; s.mostrar_versiones(); s.mostrar_base(); s.mostrar_jugador(); s.llenar_tabla(); s.l_avance.config(text=""); s.barra["value"] = 0; s.linea = None; s.pedir_abrir()
 
     def pedir_abrir(s): s.hay = False; s.cv.delete("all"); s.estado("Abriendo..."); s.motor.pedir("abrir", s.abierto, carpeta=s.p.carpeta)
 
@@ -312,7 +313,7 @@ class App(tk.Tk):
 
     def guardar_opciones(s):
         if s.cargando or not s.p: return
-        d = s.p.d; d["esfuerzo"] = s.esfuerzo.get(); h = s.hasta.get().strip(); d["hasta"] = h if len(h) == 5 and h[2] == ":" and h.replace(":", "").isdigit() and int(h[:2]) < 24 and int(h[3:]) < 60 else "08:00"; d["barba"] = ["auto", "si", "no"][max(s.barba.current(), 0)]; d["sin_barba"] = s.sin_barba.get(); s.p.guardar()
+        d = s.p.d; d["esfuerzo"] = s.esfuerzo.get(); h = s.hasta.get().strip(); d["hasta"] = h if len(h) == 5 and h[2] == ":" and h.replace(":", "").isdigit() and int(h[:2]) < 24 and int(h[3:]) < 60 else "08:00"; d["barba"] = ["auto", "si", "no"][max(s.barba.current(), 0)]; d["sin_barba"] = s.sin_barba.get(); d["motor"] = s.con_motor.get() or not s.motor_puesto(); s.p.guardar()
 
     # ---------- fotos ----------
     def elegir_archivos(s, carpeta=False):
@@ -489,6 +490,13 @@ class App(tk.Tk):
             s.poner_sugeridos(r); s.poner_pelo(dict(modo="partes", volumen=0, flequillo=s.fleq.get(r["cortes"]["arriba"][0], 0), **{z: r["cortes"][z][0] for z, _ in PARTES})); s.falta_ver = [n.lower() for z, n in PARTES if r["visto"][z] < .15]
             if s.falta_ver: s.l_avance.config(text="No se ve bien en las fotos: " + ", ".join(s.falta_ver) + ". Esa parte la elegí por el resto del corte.")
         s.motor.pedir("parecidos", llego)
+
+    # ---------- motor de detalle ----------
+    def motor_puesto(s): return ajustes.motor_puesto()
+
+    def cambio_motor(s):
+        if s.con_motor.get() and not s.motor_puesto(): s.con_motor.set(False); return BajarMotor(s)
+        s.guardar_opciones()
 
     # ---------- armar ----------
     def armar(s):

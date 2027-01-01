@@ -231,3 +231,32 @@ class Asistente(tk.Toplevel):
         elif d.get("fin"): s.destroy(); s.luego()
 
     def cerrar(s): s.trabajo and s.trabajo.poll() is None and s.trabajo.terminate(); s.destroy(); s.app.estado("Falta elegir la carpeta del juego: menú Juego.")
+
+
+class BajarMotor(tk.Toplevel):
+    """Baja el motor de detalle. Se puede cerrar y seguir otro dia: lo que ya bajo no se pierde."""
+    TEXTO = ("El motor de detalle (HRN) mira las fotos y arma la cara de adentro en 3D: ojos, nariz, boca y mejillas. La app la limpia y la une con la cabeza del juego.\n\n"
+             "Lo hicieron Biwen Lei y otros, de Alibaba. No viene con la app: se baja de las páginas de sus autores, una sola vez. Son 1 GB de descarga y 2 GB en el disco. Anda con el procesador, no hace falta placa de video.\n\n"
+             "Usa el Basel Face Model, que es solo para uso personal y de investigación. Si vas a cobrar por las caras, no lo uses.")
+
+    def __init__(s, app):
+        super().__init__(app); s.app = app; s.title("Motor de detalle"); s.transient(app); s.resizable(False, False); s.protocol("WM_DELETE_WINDOW", s.cerrar); s.trabajo = None; f = ttk.Frame(s, padding=14); f.pack(); ttk.Label(f, text=s.TEXTO, wraplength=460, justify="left").pack(anchor="w")
+        s.barra = ttk.Progressbar(f, maximum=1.); s.barra.pack(fill="x", pady=(12, 4)); s.av = ttk.Label(f, text="", wraplength=460, justify="left"); s.av.pack(anchor="w"); b = ttk.Frame(f); b.pack(fill="x", pady=(10, 0)); s.ok = ttk.Button(b, text="Bajar", command=s.bajar); s.ok.pack(side="right"); ttk.Button(b, text="Cerrar", command=s.cerrar).pack(side="right", padx=6)
+
+    def bajar(s):
+        s.ok.config(state="disabled"); s.av.config(text="Empezando..."); s.trabajo = subprocess.Popen([sys.executable, "-m", "motor.detalle", "instalar"], cwd=ajustes.RAIZ, stdout=subprocess.PIPE, stderr=open(os.path.join(ajustes.CASA, "motor.log"), "a"), text=True)
+
+        def leer(p):
+            for l in p.stdout:
+                try: s.app.eventos.put((s.avance, json.loads(l)))
+                except ValueError: pass
+            p.wait() and s.app.eventos.put((s.avance, dict(corte=True)))
+        threading.Thread(target=leer, args=(s.trabajo,), daemon=True).start()
+
+    def avance(s, d):
+        if not s.winfo_exists(): return
+        if d.get("fin"): s.trabajo = None; s.app.con_motor.set(True); s.app.guardar_opciones(); s.app.estado("Motor de detalle listo. Tocá “Armar cara” para usarlo."); return s.destroy()
+        if d.get("error") or d.get("corte"): s.ok.config(state="normal", text="Probar de nuevo"); s.av.config(text=d["error"]) if d.get("error") else s.av.cget("text").startswith("No") or s.av.config(text="Se cortó. Probá de nuevo: sigue desde donde quedó."); return
+        s.av.config(text=d["texto"]); s.barra.config(value=d["avance"])
+
+    def cerrar(s): s.trabajo and s.trabajo.poll() is None and s.trabajo.terminate(); s.destroy()

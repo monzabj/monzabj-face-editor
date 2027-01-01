@@ -319,7 +319,7 @@ def _corte(i, chico=0):
     return _cache[k]
 
 
-def guardar_mezcla(M, base, destino, igual=None, pelado=False):
+def guardar_mezcla(M, base, destino, igual=None, pelado=False, T=1024):
     """Guarda el corte como si fuera la cara de un jugador mas: la cabeza de 'base' con este pelo. Asi el resto de la app lo usa igual."""
     import shutil
     from . import paquete
@@ -335,7 +335,7 @@ def guardar_mezcla(M, base, destino, igual=None, pelado=False):
         if im is None or molde is None: continue
         x = paquete.dds_color(im[..., :3], im[..., 3]) if t == "bsm_alp" else paquete.dds_relieve(im[..., 0] * 2 - 1, im[..., 1] * 2 - 1) if t == "nrm" else paquete.dds_liso(im[..., :3]); paquete._poner(os.path.join(d, f"hair_parts_{t}.ftex"), molde, x, dict(bsm_alp="SRGB", nrm="NORMAL").get(t, "LINEAR"))
     # el rapado va pintado en la textura de la cara
-    f = os.path.join(d, os.path.basename(base.p.textura("face_bsm_alp"))); B = pes.ftex_a_imagen(f); T = 1024; B = _a(B, T); cp, donde, li = M.cuero_pintado(T); donde = donde[..., None]; cp = cp * [1, 1, 1, 0] if pelado else cp; q = _uv_piel(); piel = np.median(rapido.muestras(B[..., :3], q[:, 0] * T - .5, q[:, 1] * T - .5), 0)
+    f = os.path.join(d, os.path.basename(base.p.textura("face_bsm_alp"))); B = pes.ftex_a_imagen(f); B = _a(B, T); cp, donde, li = M.cuero_pintado(T); donde = donde[..., None]; cp = cp * [1, 1, 1, 0] if pelado else cp; q = _uv_piel(); piel = np.median(rapido.muestras(B[..., :3], q[:, 0] * T - .5, q[:, 1] * T - .5), 0)
     al = cp[..., 3:]; w = np.clip(al * 5, 0, 1)
     # alrededor de la oreja no se pone rapado nuevo, pero hay que sacar el de la cabeza base
     borde_ = ((li.hit & (li.y > 1.668) & ~((li.ax < .060) & (li.y < 1.737) & (li.z > .09))) * (1 - donde[..., 0]))[..., None]; lp = float(brillo(piel)); o_ = np.clip(li.g(li.oreja.astype("f4"), 3), 0, 1); viejo = np.clip(((.84 - .36 * o_ * (1 - esc(1.692, 1.702, li.y))) * lp - brillo(B[..., :3])) / (.25 * lp), 0, 1)[..., None] * borde_ * np.maximum(1 - o_, esc(1.690, 1.702, li.y))[..., None]; viejo = li.g(np.clip(viejo * 1.4, 0, 1).astype("f4"), 2.5)      # la sombra propia de la oreja se deja

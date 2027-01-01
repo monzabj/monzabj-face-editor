@@ -41,7 +41,7 @@ class Motor:
     def _armar(s, d):
         """Rehace solo lo que cambio."""
         f = json.dumps([d.get("sliders"), d.get("tirones")], sort_keys=True)
-        if f != s.firma: s.cab = cabeza.Cabeza(s.base, s.r["p"], s._con_orejas(d.get("sliders")), d.get("tirones") or []); s.firma = f
+        if f != s.firma: s.cab = cabeza.Cabeza(s.base, s.r["p"], s._con_orejas(d.get("sliders")), d.get("tirones") or [], bool(s.r.get("motor"))); s.firma = f
         fp = json.dumps([(d.get("sliders") or {}).get(k[0], 0) for k in sliders.PIEL])
         if fp != s.firma_piel or s.tex is None: s.tex = s._piel(d, 1024)[0]; s.firma_piel = fp
 

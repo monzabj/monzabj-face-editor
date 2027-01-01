@@ -45,3 +45,14 @@ def version():
     try:
         with open(os.path.join(RAIZ, "VERSION"), encoding="utf8") as f: return f.read().strip()
     except OSError: return "0"
+
+
+def motor_marca():
+    """Huella de lo que pide el motor de detalle en esta version: si cambia, hay que bajarlo de nuevo."""
+    import hashlib
+    return hashlib.sha256(b"".join(open(os.path.join(RAIZ, "detalle", f), "rb").read() for f in ("archivos.txt", "requisitos.txt"))).hexdigest()[:16]
+
+
+def motor_puesto():
+    try: return open(os.path.join(CASA, "motor-de-detalle", "listo")).read() == motor_marca()
+    except OSError: return False

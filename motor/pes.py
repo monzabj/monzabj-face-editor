@@ -71,7 +71,11 @@ def distancia(a, b):
 
 
 def soldar(p):
-    k = {}; return np.array([k.setdefault(tuple(v), i) for i, v in enumerate(np.round(p, 5))])
+    """Para cada punto, el primero que esta en el mismo lugar (a menos de una centesima de mm)."""
+    p = np.asarray(p, float); r = np.arange(len(p)); g = [np.unique(np.round(p + c, 5), axis=0, return_inverse=True)[1].ravel() for c in (0., 5e-6)]      # dos grillas corridas: con una sola, dos puntos iguales pueden caer a los dos lados de un redondeo
+    for _ in range(4):
+        for k in g: m = np.full(k.max() + 1, len(p)); np.minimum.at(m, k, r); r = m[k]
+    return r
 
 
 def normales(P, F, sold=None):

@@ -31,7 +31,7 @@ ultima() {
 
 desinstalar() {
   rm -f "$APPS/monzabj-face-editor.desktop" "$ICONOS/monzabj-face-editor.png" "$BIN/monzabj-face-editor" "${CASA:?}/abrir"
-  rm -rf "${CASA:?}/programa" "${CASA:?}/entornos" "${CASA:?}/python" "${CASA:?}/herramientas" "${CASA:?}/compilado" "${CASA:?}/del-juego"
+  rm -rf "${CASA:?}/programa" "${CASA:?}/entornos" "${CASA:?}/python" "${CASA:?}/herramientas" "${CASA:?}/compilado" "${CASA:?}/del-juego" "${CASA:?}/motor-de-detalle"
   decir "Listo, se sacó el programa. Tus personas y respaldos siguen en $CASA"; decir "(si no los querés más, borrá esa carpeta)."
 }
 
